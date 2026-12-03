@@ -10,24 +10,26 @@ La chaîne d'une webradio : profil `radio-hits` avec un niveau de source à −1
 
 ### Un flux, 4 heures d'audio
 
-| Audio traité | Tas Go vivant | Mémoire résidente (RSS) |
-|---|---|---|
-| source seule, sans chaîne | 2,2 Mo | 13,4 Mo |
-| 1 min | 3,2 Mo | 18,6 Mo |
-| 30 min | 3,2 Mo | 19,7 Mo |
-| 60 min | 3,2 Mo | 20,2 Mo |
-| 180 min | 3,3 Mo | 18,9 Mo |
+| Audio traité | Tas Go vivant | Mémoire résidente (RSS) | Alloué au total |
+|---|---|---|---|
+| source seule, sans chaîne | 2,2 Mo | 7,6 Mo | 2 Mo |
+| 1 min | 3,2 Mo | 16,1 Mo | 5 Mo |
+| 30 min | 3,2 Mo | 15,4 Mo | 6 Mo |
+| 60 min | 3,2 Mo | 15,7 Mo | 7 Mo |
+| 180 min | 3,2 Mo | 18,0 Mo | 12 Mo |
+| 240 min | | 17,6 Mo | 14 Mo |
 
-Aucune croissance avec la durée. Le pic de mémoire résidente est de 20,7 Mo. La chaîne ajoute environ **1 Mo de tas vivant** et 6 Mo de mémoire résidente.
+Le tas vivant ne croît pas avec la durée. Le pic de mémoire résidente est de 18,4 Mo. La chaîne ajoute environ **1 Mo de tas vivant** et une dizaine de Mo de mémoire résidente.
 
 ### Dix flux simultanés, 20 minutes chacun
 
-Tas vivant autour de 12 Mo (environ 1 Mo par flux), mémoire résidente de 36 à 38 Mo, pic à 40 Mo.
+Tas vivant autour de 11,6 Mo (environ 1 Mo par flux), mémoire résidente de 31 à 35 Mo, pic à 35,4 Mo, 33 Mo alloués au total.
 
 ### Allocations et charge
 
-- **Allocations temporaires** : environ 32 Mo par minute d'audio et par flux, entièrement récupérés par le ramasse-miettes (en temps réel, un passage toutes les 6 s environ pour un flux).
-- **Charge** : un flux seul traité à 29 fois le temps réel, soit 3 à 4 % d'un cœur ; dix flux à la fois, 154 fois le temps réel au total.
+- **En régime établi, la chaîne n'alloue rien** : ses tampons sont réutilisés, et un test le vérifie pour tous les profils (`alloc_test.go`). Ce qui s'ajoute au fil des heures vient pour l'essentiel de la construction d'une nouvelle chaîne à chaque changement de profil. Sur 4 heures d'un flux : 13 passages du ramasse-miettes.
+- Avant la réutilisation des tampons, la même mesure allouait environ 32 Mo par minute d'audio et par flux (7,7 Go et 2 371 passages sur 4 heures).
+- **Charge** : un flux seul traité à 30 fois le temps réel, soit 3 à 4 % d'un cœur ; dix flux à la fois, 186 fois le temps réel au total.
 
 ## Les limites de la mesure
 
