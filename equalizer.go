@@ -99,6 +99,9 @@ type chain struct {
 	// effects : effets travaillant trame par trame (renforçateur de transitoires, réverbération…),
 	// appliqués dans l'ordre après l'élargisseur et avant le limiteur.
 	effects []effectSpec
+
+	// then : chaîne appliquée à la suite, sans repasser en entiers (nil : aucune)
+	then *chain
 }
 
 // frameStage est un étage de traitement qui modifie sur place une trame (un échantillon par
@@ -139,6 +142,10 @@ func newChainReader(src io.Reader, sampleRate, channels int, c chain) io.Reader 
 		}
 		post = c.post
 	}
+	var next *reader
+	if c.then != nil {
+		next = newChainReader(nil, sampleRate, channels, *c.then).(*reader)
+	}
 	var wid *widener
 	var mb *multiband
 	var lim *limiter
@@ -159,7 +166,8 @@ func newChainReader(src io.Reader, sampleRate, channels int, c chain) io.Reader 
 	}
 	r := &reader{
 		src: src, channels: channels, sat: sats, comp: cmp, multi: mb, wid: wid, lim: lim, fx: fx, skip: fxLatency, fxLatency: fxLatency,
-		passthru: len(coefs) == 0 && sats == nil && cmp == nil && mb == nil && len(post) == 0 && wid == nil && lim == nil && len(fx) == 0,
+		passthru: len(coefs) == 0 && sats == nil && cmp == nil && mb == nil && len(post) == 0 && wid == nil && lim == nil && len(fx) == 0 && next == nil,
+		next:     next,
 		frame:    make([]float64, channels),
 	}
 	if !r.passthru {
@@ -323,6 +331,7 @@ type reader struct {
 	fxLatency int          // latence totale des effets, en trames
 	frame     []float64    // tampon de travail : une trame (un échantillon par canal)
 	passthru  bool
+	next      *reader // chaîne suivante : elle reçoit les trames de celle-ci en flottants, sans quantification (nil : aucune)
 
 	pending []byte // octets lus mais ne formant pas encore une trame complète
 	out     []byte // octets traités, pas encore rendus à l'appelant
@@ -386,7 +395,7 @@ func (r *reader) flush() []byte {
 	if r.lim != nil {
 		n += r.lim.delay
 	}
-	if r.passthru || n == 0 {
+	if r.passthru {
 		return nil
 	}
 	var out []byte
@@ -395,6 +404,9 @@ func (r *reader) flush() []byte {
 			r.frame[ch] = 0
 		}
 		out = r.run(out)
+	}
+	if r.next != nil {
+		out = append(out, r.next.flush()...)
 	}
 	return out
 }
@@ -448,10 +460,17 @@ func (r *reader) run(out []byte) []byte {
 			// un gain de 0 dB au maximum (le limiteur, lui, garantit son plafond)
 			y = 32768 * softCeilingAt(y/32768, postCeilingKnee)
 		}
+		if r.next != nil {
+			r.next.frame[ch] = y
+			continue
+		}
 		// écrêtage pour éviter le débordement d'entier
 		y = math.Max(-32768, math.Min(32767, math.Round(y)))
 		v := uint16(int16(y))
 		out = append(out, byte(v), byte(v>>8))
+	}
+	if r.next != nil {
+		return r.next.run(out)
 	}
 	return out
 }

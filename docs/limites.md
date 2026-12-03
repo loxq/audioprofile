@@ -3,6 +3,7 @@
 [← Retour au README](../README.md)
 
 
+- Le maintien du niveau (`ApplyProfileAtLevel`) repose sur un écart moyen par profil, mesuré sur cinq morceaux : ce n'est ni une normalisation R128 ni une garantie par morceau.
 - Pas de gestion des en-têtes WAV ni d'autres formats que s16le.
 - Les préréglages `BassBoost`, `MidBoost` et `TrebleBoost` ont leurs fréquences et leur gain maximal fixés dans le code (constantes `cutoffHz`, `midCenterHz`, `midQ`, `trebleCutoffHz` et `maxGainDB`) ; utiliser `Equalizer` pour les régler.
 - `-ab`, `-target-lufs` et `NormalizeLoudness` travaillent en mémoire : environ 60 Mo par minute de stéréo à 44,1 kHz (mesuré : 232 à 247 Mo pour un morceau de près de 4 minutes). Seuls les profils, `-loudness` et `MeasureLoudness` restent au fil de l'eau.

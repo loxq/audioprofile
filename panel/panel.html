@@ -86,6 +86,7 @@ dialog pre { white-space: pre-wrap; background: var(--bg); padding: 10px; border
     <select id="name"></select>
   </label>
   <label id="intensity-wrap">Intensité <input id="intensity" type="range"> <output id="intensity-out"></output></label>
+  <label id="level-wrap" title="Sonie des fichiers sources, à retrouver en sortie">Niveau source <select id="level"></select></label>
   <label><input id="bypass" type="checkbox"> Original (A/B)</label>
   <span class="spacer"></span>
   <span id="status" role="status" aria-live="polite">chargement…</span>
@@ -226,7 +227,9 @@ function profileSections(p) {
     optional("Limiteur", p, "limiter", () => schema.defaults.limiter, (l) => fieldsFor(schema.limiter, l))));
   out.push(h("section", {}, h("h2", {}, "Couleur et image"),
     optional("Saturation", p, "saturation", () => schema.defaults.saturation, (s) => fieldsFor(schema.saturation, s)),
-    h("h3", {}, "Stéréo"), numRow(schema.width, p, "width", "Largeur")));
+    h("h3", {}, "Stéréo"), numRow(schema.width, p, "width", "Largeur"),
+    h("h3", {}, "Niveau"), numRow(schema.levelOffset, p, "levelOffset"),
+    h("p", { class: "muted" }, "Ce que le profil ajoute à la sonie, retiré en sortie quand le niveau source est choisi. Ajustez-le avec la colonne « Écart » des mesures.")));
   out.push(h("section", { class: "wide" }, h("h2", {}, "Multibande"),
     optional("Compression par bandes", p, "multiband", () => schema.defaults.multiband, (m) => multibandBody(m))));
   return out;
@@ -281,6 +284,11 @@ function render() {
   $("#intensity-wrap").hidden = state.kind === "none";
   $("#intensity").value = state.intensity; $("#intensity-out").textContent = fmt(state.intensity);
   $("#bypass").checked = state.bypass;
+  const levels = schema.levels.slice();
+  if (state.level && !levels.includes(state.level)) levels.push(state.level);
+  $("#level").replaceChildren(h("option", { value: 0, selected: !state.level }, "inconnu"),
+    ...levels.map((l) => h("option", { value: l, selected: l === state.level }, l + " LUFS")));
+  $("#level-wrap").hidden = state.kind !== "profile";
   const main = $("#main");
   const sections = [];
   if (state.kind === "profile") sections.push(...profileSections(state.profile));
@@ -468,6 +476,7 @@ async function init() {
   const I = schema.intensity;
   const inten = $("#intensity"); inten.min = I.min; inten.max = I.max; inten.step = 0.01;
   inten.addEventListener("input", () => { state.intensity = +inten.value; $("#intensity-out").textContent = fmt(state.intensity); schedule(); });
+  $("#level").addEventListener("change", (e) => { state.level = +e.target.value; schedule(); });
   $("#bypass").addEventListener("change", (e) => { state.bypass = e.target.checked; schedule(); });
   $("#kind").addEventListener("change", async (e) => {
     state.kind = e.target.value; state.profile = null; state.amp = null;

@@ -44,6 +44,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		amp        = fs.String("amp", "", "préréglage d'ampli à tubes à appliquer à la place d'un profil (voir -list-amps)")
 		cabinet    = fs.Bool("cabinet", false, "avec -amp : ajoute la simulation de baffle (son étouffé sur un morceau complet)")
 		intensity  = fs.Float64("intensity", 1, fmt.Sprintf("intensité du profil ou de l'ampli : 0 = aucun effet, 1 = complet, jusqu'à %g pour l'exagérer", audioprofile.MaxIntensity))
+		level      = fs.Float64("level", 0, fmt.Sprintf("avec -profile : sonie de la source en LUFS (de %g à %g) ; le profil travaille alors pareil à tout niveau et rend ce niveau (0 : inconnue)", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS))
 		ab         = fs.Bool("ab", false, "compare à l'oreille : alterne original et traité, à niveau égal (lit tout le flux avant de jouer, mémoire proportionnelle à la durée)")
 		abSeconds  = fs.Float64("ab-seconds", 5, "avec -ab : durée de chaque segment, en secondes")
 		abDelay    = fs.Float64("ab-delay", 0, "avec -ab : retarde l'affichage de A / B de ce nombre de secondes, pour tenir compte de la mémoire tampon du lecteur (ffplay lit environ 1 s d'avance)")
@@ -206,7 +207,10 @@ Options :
 	if *intensity < 0 || *intensity > audioprofile.MaxIntensity {
 		return fmt.Errorf("-intensity doit être dans [0, %g] (reçu %g)", audioprofile.MaxIntensity, *intensity)
 	}
-	pl := live.Pipeline{Profile: *profile, Amp: *amp, Cabinet: *cabinet, Intensity: *intensity, Rate: *rate, Channels: *channels, FX: fxs}
+	if set["level"] && *profile == "" && *serve == "" {
+		return errors.New("-level ne s'utilise qu'avec -profile")
+	}
+	pl := live.Pipeline{Level: *level, Profile: *profile, Amp: *amp, Cabinet: *cabinet, Intensity: *intensity, Rate: *rate, Channels: *channels, FX: fxs}
 	process, err := pl.Build(cfg)
 	if err != nil {
 		return err

@@ -309,3 +309,15 @@ func TestConfigMultibandMissingBands(t *testing.T) {
 		t.Errorf("profil neuf, bande manquante : %v", err)
 	}
 }
+
+func TestConfigLevelOffset(t *testing.T) {
+	c := parseCfg(t, "profiles:\n  radio-hits:\n    level_offset: 4.5\n  neuf:\n    base: rock\n")
+	hits, _ := c.Profile("radio-hits")
+	neuf, _ := c.Profile("neuf")
+	if hits.LevelOffsetLU != 4.5 || neuf.LevelOffsetLU != audioprofile.Rock.Settings().LevelOffsetLU {
+		t.Errorf("écarts : %g et %g", hits.LevelOffsetLU, neuf.LevelOffsetLU)
+	}
+	if err := parseCfg(t, "profiles:\n  rock:\n    level_offset: 40\n").Validate(44100); err == nil || !strings.Contains(err.Error(), "level_offset") {
+		t.Errorf("hors bornes : %v", err)
+	}
+}

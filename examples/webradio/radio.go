@@ -31,6 +31,7 @@ type options struct {
 	config    string   // fichier de réglages YAML (facultatif) : profils personnalisés
 	profile   string   // profil par défaut ; vide : pas de traitement
 	intensity float64  // intensité du profil
+	level     float64  // sonie des fichiers (LUFS), conservée par les profils ; 0 : non compensée
 	fx        []string // effets après le profil, au format de fx.Parse
 	panel     string   // adresse du panneau de réglage (loopback) ; vide : pas de panneau
 	loop      bool     // repasser la liste quand elle est finie
@@ -127,7 +128,7 @@ func start(parent context.Context, o options) (*radio, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl := live.Pipeline{Profile: o.profile, Intensity: o.intensity, Rate: o.rate, Channels: o.channels, FX: o.fx}
+	pl := live.Pipeline{Level: o.level, Profile: o.profile, Intensity: o.intensity, Rate: o.rate, Channels: o.channels, FX: o.fx}
 	build, err := pl.Build(cfg)
 	if err != nil {
 		return nil, err

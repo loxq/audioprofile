@@ -84,6 +84,10 @@ tuner.SetMeters(in, out) // avant panel.Serve
 
 Les mêmes `Meter` servent à la **surveillance en exploitation**, sans page : lire `Snapshot` de temps en temps pour détecter un silence (`PeakDBFS` au plancher depuis trop longtemps), un écrêtage (`ClipCount` qui augmente) ou une dérive de sonie (`ShortTermLUFS`). Un `Meter` coûte moins d'un pour cent d'un cœur par flux et n'interrompt jamais le flux.
 
+## Garder le niveau des fichiers
+
+Si vos fichiers sont normalisés à un niveau connu (réglage par client), passez-le à la chaîne : `live.Pipeline{Level: -15, …}`, ou `ApplyProfileAtLevel`. Il est conservé d'un profil à l'autre. Voir [Garder le niveau de la source](profils.md#garder-le-niveau-de-la-source).
+
 ## Le Switcher
 
 `NewSwitcher(src, rate, channels, build)` renvoie un flux dont la chaîne se remplace à chaud avec `Swap(build)`.

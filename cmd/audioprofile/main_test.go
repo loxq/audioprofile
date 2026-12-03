@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 	"math"
 	"os"
 	"strconv"
@@ -688,6 +689,31 @@ func TestABDelayFlagErrors(t *testing.T) {
 		_, _, err := runCLI(t, in, tc.args...)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%v : erreur %v, attendu %q", tc.args, err, tc.want)
+		}
+	}
+}
+
+func TestLevel(t *testing.T) {
+	in := pcm(300, 20000, 2)
+	out, _, err := runCLI(t, in, "-profile", "radio-hits", "-level", "-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := io.ReadAll(audioprofile.ApplyProfileAtLevel(bytes.NewReader(in), 44100, 2, audioprofile.RadioHits.Settings(), 1, -15))
+	if out != string(want) {
+		t.Error("-level doit passer par ApplyProfileAtLevel")
+	}
+	plain, _, _ := runCLI(t, in, "-profile", "radio-hits")
+	if zero, _, err := runCLI(t, in, "-profile", "radio-hits", "-level", "0"); err != nil || zero != plain || plain == out {
+		t.Errorf("-level 0 ne doit rien compenser (%v)", err)
+	}
+	for _, args := range [][]string{
+		{"-profile", "rock", "-level", "-2"},
+		{"-amp", "clean", "-level", "-15"},
+		{"-fx", "hpf:freq=80", "-level", "-15"},
+	} {
+		if _, _, err := runCLI(t, in, args...); err == nil || !strings.Contains(err.Error(), "level") && !strings.Contains(err.Error(), "niveau") {
+			t.Errorf("%v : %v", args, err)
 		}
 	}
 }

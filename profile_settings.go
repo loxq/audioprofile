@@ -29,6 +29,10 @@ type ProfileSettings struct {
 	Multiband   *MultibandSettings // compression multibande (nil : aucune)
 	Width       float64            // largeur stéréo à intensité 1 (0 : pas d'élargissement)
 	Limiter     *LimiterSettings   // limiteur de crête, dernier étage (nil : aucun)
+
+	// LevelOffsetLU est de combien ce profil monte (ou baisse, si négatif) la sonie d'une source à ReferenceLUFS, à
+	// intensité 1. Seul ApplyProfileAtLevel s'en sert, pour rendre le flux au niveau de la source.
+	LevelOffsetLU float64
 }
 
 // Settings renvoie une copie des réglages du profil à intensité 1 (réglages vides pour Flat ou un profil
@@ -38,7 +42,7 @@ func (p Profile) Settings() ProfileSettings {
 	if p < 0 || p >= numProfiles {
 		return ProfileSettings{}
 	}
-	s := ProfileSettings{Bands: p.Bands()}
+	s := ProfileSettings{Bands: p.Bands(), LevelOffsetLU: profileLevelOffset[p]}
 	if c := profileCompression[p]; c != nil {
 		cc := *c
 		s.Compression = &cc
@@ -76,8 +80,12 @@ func ApplyProfileSettings(src io.Reader, sampleRate, channels int, s ProfileSett
 	if sampleRate <= 0 || !s.active() || intensity <= 0 || math.IsNaN(intensity) {
 		return Equalizer(src, sampleRate, channels, nil)
 	}
-	intensity = math.Min(MaxIntensity, intensity)
-	bands := s.eqBands(float64(sampleRate), intensity)
+	return newChainReader(src, sampleRate, channels, s.chain(float64(sampleRate), math.Min(MaxIntensity, intensity)))
+}
+
+// chain construit la chaîne des réglages à une intensité déjà ramenée dans ]0, MaxIntensity].
+func (s ProfileSettings) chain(fs, intensity float64) chain {
+	bands := s.eqBands(fs, intensity)
 	var comp *CompressorSettings
 	if s.Compression != nil {
 		sc := scaleCompression(*s.Compression, intensity)
@@ -106,7 +114,7 @@ func ApplyProfileSettings(src io.Reader, sampleRate, channels int, s ProfileSett
 		l := *s.Limiter
 		c.limit = &l
 	}
-	return newChainReader(src, sampleRate, channels, c)
+	return c
 }
 
 // eqBands renvoie les bandes d'égalisation telles qu'ApplyProfileSettings les applique : gains multipliés par l'intensité

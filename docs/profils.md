@@ -100,3 +100,40 @@ La saturation ([saturation.go](../saturation.go)) applique, sur le signal normal
 - **Plafond doux** : une onde saturée, une fois limitée en bande, peut dépasser la pleine échelle (la fondamentale d'une onde carrée vaut 1,27 fois son sommet). Un plafond doux arrondit ces pics au lieu de les laisser écrêter net : la saturation ne produit jamais la pleine échelle.
 - **Un état par canal** : les filtres et le filtre anti-continu sont propres à chaque canal ; un canal silencieux reste silencieux (pas de diaphonie).
 - **Le grain s'entend surtout dans les basses** : le gain automatique compense le drive là où l'égalisation est sous son pic.
+
+## Garder le niveau de la source
+
+Un profil change la sonie. Quand tous vos fichiers sont normalisés au même niveau (par exemple −11, −15 ou −19 LUFS selon le client), `ApplyProfileAtLevel` le rend en sortie :
+
+```go
+func ApplyProfileAtLevel(src io.Reader, sampleRate, channels int, s ProfileSettings, intensity, levelLUFS float64) io.Reader
+```
+
+```go
+r := audioprofile.ApplyProfileAtLevel(src, 44100, 2, audioprofile.RadioHits.Settings(), 1, -15)
+```
+
+```
+gain (−19 − niveau) ─▶ profil ─▶ gain (niveau + 19 − écart du profil) ─▶ limiteur −1 dBFS
+```
+
+- **À l'entrée**, le profil reçoit toujours `ReferenceLUFS` (−19) : il compresse pareil quel que soit le niveau des fichiers.
+- **En sortie**, un gain fixe retire `LevelOffsetLU`, ce que le profil ajoute à la sonie. Aucun gain ne varie en cours de morceau et rien n'est analysé à l'avance.
+- `levelLUFS` va de −36 à −6 ; 0 (ou positif, ou NaN) : niveau inconnu, `ApplyProfileSettings` tel quel.
+
+| Profil | Écart (LU) | Profil | Écart (LU) |
+|---|---|---|---|
+| `rock` | −0,3 | `radio-hits` | +5,4 |
+| `pop` | −2,0 | `radio-rock` | +7,2 |
+| `classical` | −1,5 | `radio-urban` | +4,0 |
+| `jazz` | +1,5 | `radio-club` | +8,2 |
+| `hiphop` | −0,7 | `radio-talk` | +3,2 |
+| `electronic` | −0,9 | `radio-gold` | +4,0 |
+| `acoustic` | −1,6 | `radio-natural` | +2,2 |
+| `vocal` | −3,5 | `tube` | −0,9 |
+
+**Précision.** Les écarts sont des moyennes sur cinq morceaux de musique. Sur ces mêmes morceaux, à intensité 1 et à −11, −15 et −19, la sortie est restée entre −1,5 et +0,8 LU du niveau demandé. Sur d'autres morceaux, l'erreur sera probablement un peu plus grande, et la parole n'a pas été mesurée à part. À −11, le limiteur retient un peu le niveau (jusqu'à −0,5 LU en moyenne).
+
+**Intensité.** L'écart a été mesuré à 1. À 0,5, il est réduit de moitié et l'erreur atteint ±2 LU ; au-delà de 1 il n'est pas augmenté et la sortie peut s'écarter de près de 4 LU (`tube` à 2).
+
+**Profil modifié.** Si vous changez ses réglages, remesurez avec un [`Meter`](mesure.md#mesure-en-continu-meter) ou la colonne « Écart » du panneau, et corrigez `LevelOffsetLU` (`level_offset` dans le [fichier de réglages](reglage.md)). Les amplis ne sont pas compensés.

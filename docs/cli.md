@@ -70,6 +70,16 @@ ffmpeg -loglevel error -stream_loop -1 -i musique.mp3 -f s16le -ar 44100 -ac 2 -
 
 Sans `-profile` ni `-amp`, on part sans traitement et on choisit dans la page. `-serve` est incompatible avec `-watch`, `-ab` et `-target-lufs`. Le détail est dans [Régler en direct](reglage.md#panneau-de-réglage--serve).
 
+## Garder le niveau de la source (`-level`)
+
+`-level -15` indique que l'entrée est à −15 LUFS : le profil la rend à ce niveau ([détail et précision](profils.md#garder-le-niveau-de-la-source)).
+
+```sh
+audioprofile -profile radio-hits -level -15 -loudness < entree.raw > sortie.raw
+```
+
+`-level` s'utilise avec `-profile` (ou `-serve`), pas avec `-amp`. Les effets `-fx` viennent après la compensation et peuvent déplacer le niveau.
+
 ## Ajouter des effets (`-fx`)
 
 ```sh

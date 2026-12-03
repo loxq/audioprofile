@@ -36,19 +36,21 @@ type FXSchema struct {
 // Schema est tout ce que la page doit savoir pour construire ses curseurs. NewSchema remplit ce qui est propre
 // aux profils et aux amplis ; l'hôte ajoute les effets et les noms (FX, Profiles, Amps).
 type Schema struct {
-	Rate       int        `json:"rate"`
-	Channels   int        `json:"channels"`
-	Intensity  Field      `json:"intensity"`
-	Width      Field      `json:"width"`
-	BandTypes  []string   `json:"bandTypes"` // dans l'ordre du sélecteur
-	Band       []Field    `json:"band"`
-	Compressor []Field    `json:"compressor"`
-	Saturation []Field    `json:"saturation"`
-	Limiter    []Field    `json:"limiter"`
-	Amp        []Field    `json:"amp"`
-	FX         []FXSchema `json:"fx"`
-	Profiles   []string   `json:"profiles"`
-	Amps       []string   `json:"amps"`
+	Rate        int        `json:"rate"`
+	Channels    int        `json:"channels"`
+	Intensity   Field      `json:"intensity"`
+	Width       Field      `json:"width"`
+	LevelOffset Field      `json:"levelOffset"`
+	Levels      []float64  `json:"levels"`    // niveaux de source proposés (LUFS) ; la page garde aussi le niveau en place
+	BandTypes   []string   `json:"bandTypes"` // dans l'ordre du sélecteur
+	Band        []Field    `json:"band"`
+	Compressor  []Field    `json:"compressor"`
+	Saturation  []Field    `json:"saturation"`
+	Limiter     []Field    `json:"limiter"`
+	Amp         []Field    `json:"amp"`
+	FX          []FXSchema `json:"fx"`
+	Profiles    []string   `json:"profiles"`
+	Amps        []string   `json:"amps"`
 	// MeterFreqs : fréquences centrales (Hz) des bandes du spectre de MeterFrame ; vide si le Backend ne mesure pas, et
 	// la page n'affiche alors pas les vumètres.
 	MeterFreqs []float64 `json:"meterFreqs,omitempty"`
@@ -88,6 +90,8 @@ func NewSchema(rate, channels int) Schema {
 	s := Schema{Rate: rate, Channels: channels}
 	s.Intensity = NumField("intensity", "Intensité", "", 0, audioprofile.MaxIntensity, 1, false, false)
 	s.Width = NumField("width", "Largeur stéréo", "×", 0, audioprofile.MaxWidth, 1, false, false)
+	s.LevelOffset = NumField("levelOffset", "Écart compensé", "LU", -12, 12, 0, false, false)
+	s.Levels = []float64{-11, -15, -19}
 	s.BandTypes = []string{"lowshelf", "peaking", "highshelf", "highpass", "lowpass", "notch", "gain"}
 	s.Band = []Field{
 		NumField("freq", "Fréquence", "Hz", 20, fmax, 1000, true, false),

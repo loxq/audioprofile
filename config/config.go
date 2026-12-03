@@ -40,6 +40,7 @@ type profileConfig struct {
 	Multiband   *multibandConfig  `yaml:"multiband,omitempty"`
 	Width       *float64          `yaml:"width,omitempty"`
 	Limiter     *limiterConfig    `yaml:"limiter,omitempty"`
+	LevelOffset *float64          `yaml:"level_offset,omitempty"` // LU ajoutés par le profil, compensés avec un niveau de source
 }
 
 type bandConfig struct {
@@ -318,6 +319,7 @@ func (pc *profileConfig) resolve(name string) (audioprofile.ProfileSettings, err
 		}
 	}
 	set(&s.Width, pc.Width)
+	set(&s.LevelOffsetLU, pc.LevelOffset)
 	if lc := pc.Limiter; lc != nil {
 		if lc.Enabled != nil && !*lc.Enabled {
 			s.Limiter = nil
@@ -559,6 +561,9 @@ func ValidateProfile(s audioprofile.ProfileSettings, rate int) error {
 			}
 		}
 	}
+	if !finite(s.LevelOffsetLU) || math.Abs(s.LevelOffsetLU) > 24 {
+		return fmt.Errorf("level_offset doit être dans [-24, 24] LU (reçu %g)", s.LevelOffsetLU)
+	}
 	if !finite(s.Width) || s.Width < 0 || s.Width > audioprofile.MaxWidth {
 		return fmt.Errorf("width doit être dans [0, %g] (reçu %g ; 0 : pas d'élargissement)", audioprofile.MaxWidth, s.Width)
 	}
@@ -631,6 +636,9 @@ func profileToConfig(name string, s audioprofile.ProfileSettings) *profileConfig
 		pc.Multiband = &multibandConfig{Crossovers: ptr(append([]float64{}, s.Multiband.Crossovers...)), Bands: &bands}
 	case base.Multiband != nil:
 		pc.Multiband = &multibandConfig{Enabled: ptr(false)}
+	}
+	if s.LevelOffsetLU != 0 || base.LevelOffsetLU != 0 {
+		pc.LevelOffset = ptr(s.LevelOffsetLU)
 	}
 	if s.Width != 0 || base.Width != 0 {
 		pc.Width = ptr(s.Width)

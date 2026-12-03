@@ -36,7 +36,7 @@ var (
 // NewTuner prépare le panneau : l'état de départ est celui de p (profil ou ampli, effets), avec les valeurs de cfg
 // (qui peut être nil). sw doit être le Switcher dont la chaîne de départ est p.Build(cfg).
 func NewTuner(cfg *config.Config, p Pipeline, sw *audioprofile.Switcher) (*Tuner, error) {
-	st := panel.State{Kind: panel.KindNone, Intensity: p.Intensity, FX: []panel.FX{}}
+	st := panel.State{Kind: panel.KindNone, Intensity: p.Intensity, Level: p.Level, FX: []panel.FX{}}
 	switch {
 	case p.Amp != "":
 		s, ok := cfg.Amp(p.Amp)
@@ -130,7 +130,11 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 	if math.IsNaN(s.Intensity) || s.Intensity < 0 || s.Intensity > audioprofile.MaxIntensity {
 		return nil, s, fmt.Errorf("intensity doit être dans [0, %g]", audioprofile.MaxIntensity)
 	}
+	if err := checkLevel(s.Level); err != nil {
+		return nil, s, err
+	}
 	pl := t.pl
+	pl.Level = s.Level
 	pl.Intensity, pl.Profile, pl.Amp, pl.Cabinet = s.Intensity, "", "", false
 	var ps audioprofile.ProfileSettings
 	var as audioprofile.TubeAmpSettings
@@ -245,6 +249,9 @@ func (t *Tuner) Export() (string, error) {
 	}
 	if s.Kind != panel.KindNone && s.Intensity != 1 {
 		args = append(args, "-intensity", fmt.Sprint(s.Intensity))
+	}
+	if s.Kind == panel.KindProfile && s.Level != 0 {
+		args = append(args, "-level", fmt.Sprint(s.Level))
 	}
 	for _, e := range s.FX {
 		if !e.Enabled {

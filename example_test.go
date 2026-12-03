@@ -231,3 +231,16 @@ func ExampleBandsResponse() {
 	fmt.Printf("%.1f dB à 1 kHz, %.1f dB à 100 Hz\n", r[1], r[0])
 	// Output: 6.0 dB à 1 kHz, 0.1 dB à 100 Hz
 }
+
+func ExampleApplyProfileAtLevel() {
+	// des fichiers tous normalisés à −15 LUFS : on le dit, et la sortie reste proche de ce niveau
+	in := tone(1000, 8000, 2, 2)
+	s := audioprofile.RadioHits.Settings()
+	out, _ := io.ReadAll(audioprofile.ApplyProfileAtLevel(bytes.NewReader(in), 44100, 2, s, 1, -15))
+
+	fmt.Printf("écart compensé : %.1f LU\n", s.LevelOffsetLU)
+	fmt.Println("même longueur :", len(out) == len(in))
+	// Output:
+	// écart compensé : 5.4 LU
+	// même longueur : true
+}

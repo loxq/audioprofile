@@ -24,6 +24,8 @@
 //
 // [ApplyProfile] applique un profil prédéfini (Rock, Pop, Jazz, Tube, les profils radio…) avec une intensité réglable.
 // [Profile.Settings] donne ses réglages complets, qu'on modifie avant de les appliquer avec [ApplyProfileSettings].
+// [ApplyProfileAtLevel] applique un profil à une source de sonie connue (des fichiers normalisés) et rend le flux à ce
+// niveau.
 // [TubeAmp] et ses préréglages ([AmpClean], [AmpCrunch], [AmpLead]) simulent un ampli à tubes.
 //
 // # Les briques

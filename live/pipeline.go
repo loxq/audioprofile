@@ -34,6 +34,18 @@ type Pipeline struct {
 	Rate      int      // fréquence d'échantillonnage du flux
 	Channels  int      // nombre de canaux
 	FX        []string // effets, dans l'ordre, au format de fx.Parse
+	// Level est la sonie (LUFS) de la source quand elle est connue, par exemple des fichiers tous normalisés à −15 :
+	// le profil travaille alors de la même façon à tout niveau et rend le flux à ce niveau (audioprofile.ApplyProfileAtLevel).
+	// 0 : inconnu, rien n'est compensé. Sans effet sur un ampli ; les effets de FX viennent après la compensation.
+	Level float64
+}
+
+// checkLevel vérifie un niveau de source : 0 (inconnu) ou dans les bornes d'ApplyProfileAtLevel.
+func checkLevel(level float64) error {
+	if level != 0 && !(level >= audioprofile.MinLevelLUFS && level <= audioprofile.MaxLevelLUFS) {
+		return fmt.Errorf("niveau de source : 0 (inconnu) ou dans [%g, %g] LUFS (reçu %g)", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS, level)
+	}
+	return nil
 }
 
 // Build résout et vérifie les réglages dans cfg et renvoie la fonction qui enveloppe un flux dans la chaîne
@@ -44,6 +56,12 @@ func (p Pipeline) Build(cfg *config.Config) (func(io.Reader) io.Reader, error) {
 		as audioprofile.TubeAmpSettings
 		ok bool
 	)
+	if err := checkLevel(p.Level); err != nil {
+		return nil, err
+	}
+	if p.Amp != "" && p.Level != 0 {
+		return nil, fmt.Errorf("le niveau de source ne s'utilise qu'avec un profil, pas avec un ampli")
+	}
 	if p.Amp != "" {
 		if as, ok = cfg.Amp(p.Amp); !ok {
 			return nil, fmt.Errorf("ampli inconnu %q (amplis : %s)", p.Amp, strings.Join(cfg.AmpNames(), ", "))
@@ -83,7 +101,7 @@ func (p Pipeline) Assemble(ps audioprofile.ProfileSettings, as audioprofile.Tube
 			}
 			r = audioprofile.TubeAmp(r, p.Rate, p.Channels, s)
 		case p.Profile != "":
-			r = audioprofile.ApplyProfileSettings(r, p.Rate, p.Channels, ps, p.Intensity)
+			r = audioprofile.ApplyProfileAtLevel(r, p.Rate, p.Channels, ps, p.Intensity, p.Level) // Level 0 : ApplyProfileSettings
 		}
 		for _, e := range effects {
 			r = e.Apply(r, p.Rate, p.Channels)

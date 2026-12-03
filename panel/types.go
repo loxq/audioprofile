@@ -59,6 +59,7 @@ type Profile struct {
 	Multiband   *Multi   `json:"multiband"`
 	Width       float64  `json:"width"`
 	Limiter     *Limiter `json:"limiter"`
+	LevelOffset float64  `json:"levelOffset"` // LU ajoutés par le profil, compensés quand State.Level est renseigné
 }
 
 // Amp est un ampli à tubes.
@@ -93,6 +94,7 @@ type State struct {
 	Name      string   `json:"name"`
 	Intensity float64  `json:"intensity"`
 	Bypass    bool     `json:"bypass"` // true : l'original, pour comparer
+	Level     float64  `json:"level"`  // sonie de la source (LUFS) à retrouver en sortie ; 0 : inconnue
 	Profile   *Profile `json:"profile,omitempty"`
 	Amp       *Amp     `json:"amp,omitempty"`
 	FX        []FX     `json:"fx"`
@@ -111,7 +113,7 @@ func (c Comp) Settings() audioprofile.CompressorSettings {
 // ProfileFrom convertit les réglages d'un profil. Les valeurs par défaut de la bibliothèque (Q et ordre nuls) sont
 // rendues explicites, pour que la page ait une valeur à montrer : le son est le même.
 func ProfileFrom(s audioprofile.ProfileSettings) *Profile {
-	pp := &Profile{Bands: []Band{}, Width: s.Width}
+	pp := &Profile{Bands: []Band{}, Width: s.Width, LevelOffset: s.LevelOffsetLU}
 	for _, b := range s.Bands {
 		q, order := b.Q, b.Order
 		if q <= 0 {
@@ -170,6 +172,7 @@ func (pp *Profile) Settings() (audioprofile.ProfileSettings, error) {
 		s.Multiband = ms
 	}
 	s.Width = pp.Width
+	s.LevelOffsetLU = pp.LevelOffset
 	if l := pp.Limiter; l != nil {
 		s.Limiter = &audioprofile.LimiterSettings{CeilingDB: l.Ceiling, LookaheadMs: l.Lookahead, ReleaseMs: l.Release}
 	}

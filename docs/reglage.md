@@ -54,6 +54,18 @@ ffmpeg -loglevel error -i musique.mp3 -f s16le -ar 44100 -ac 2 - \
 Côté bibliothèque, `Profile.Settings()` renvoie les réglages complets d'un profil (une copie à modifier librement) et `ApplyProfileSettings` les applique : `ApplyProfile(src, …, p, i)` équivaut à `ApplyProfileSettings(src, …, p.Settings(), i)`. `NewSwitcher(src, rate, channels, build)` renvoie un flux dont la chaîne se remplace à chaud avec `Swap(build)` (sûr depuis un autre goroutine) : c'est ce que fait `-watch`, et ce que brancherait un panneau de réglage.
 
 
+### Niveau de la source (`level_offset`)
+
+Avec un niveau de source (`-level`, [Garder le niveau de la source](profils.md#garder-le-niveau-de-la-source)), chaque profil retire en sortie ce qu'il ajoute à la sonie. Cet écart se règle par profil, de −24 à 24 LU :
+
+```yaml
+profiles:
+  radio-hits:
+    level_offset: 4.8
+```
+
+Un profil nouveau reprend celui de sa `base`, ou 0 sans base. Dans le panneau, l'en-tête choisit le « Niveau source » et la rubrique « Niveau » règle l'écart compensé ; la colonne « Écart » des mesures dit s'il est juste (visez 0).
+
 ## Panneau de réglage (`-serve`)
 
 `-serve 127.0.0.1:8080` ouvre un petit serveur local et une page de curseurs : on règle le profil, l'ampli et les effets **en écoutant**, sans éditer de fichier. Chaque changement s'applique en cours de lecture, sans clic (même mécanisme que `-watch`).

@@ -57,6 +57,7 @@ Les profils sont ceux de la bibliothèque (`radio-talk`, `radio-hits`, `tube`…
 | `-bitrate` | débit mp3 (128k par défaut) |
 | `-rate`, `-channels` | format du flux traité : 44100 Hz, 2 canaux (doit être celui de vos fichiers) |
 | `-config`, `-profile`, `-intensity`, `-fx` | profils personnalisés, profil par défaut (vide : aucun traitement), intensité, effets après le profil |
+| `-level -15` | niveau de vos fichiers en LUFS, conservé par les profils ([détail](../../docs/profils.md#garder-le-niveau-de-la-source)) ; 0 : non compensé |
 | `-admin-user`, `-admin-password` | administration d'Icecast : annonce le titre en cours (vide : pas d'annonce) |
 | `-panel 127.0.0.1:8080` | ouvre le panneau de réglage sur le flux qui part vers Icecast, avec ses vumètres, sa sonie et son spectre avant / après |
 | `-loop` | repasser la liste quand elle est finie (vrai par défaut) |
@@ -84,7 +85,7 @@ Le programme relance l'encodeur s'il s'arrête (Icecast redémarré, réseau cou
 
 ## À savoir
 
-- **Le niveau.** Vos fichiers sont normalisés, mais les profils `radio-*` ramènent le niveau vers une valeur commune (voir [Profils prédéfinis](../../docs/profils.md)) : le traitement change la sonie. Comparez avant et après sur vos morceaux (`MeasureLoudness`, ou le mode `-ab` de la commande) avant de choisir un profil de production.
+- **Le niveau.** Les profils changent la sonie. Donnez le niveau de vos fichiers avec `-level` pour la conserver (à environ 1,5 LU près à intensité 1, voir [Profils prédéfinis](../../docs/profils.md#garder-le-niveau-de-la-source)).
 - **Le titre annoncé** arrive quand le morceau entre dans la chaîne ; les auditeurs l'entendent un peu plus tard, de la taille des tampons de l'encodeur et d'Icecast.
 - **L'enchaînement** n'ouvre pas le morceau suivant à l'avance : le démarrage du décodeur (quelques dizaines de millisecondes) est absorbé par les tampons. Pour un enchaînement sans aucun accroc, ouvrez le suivant pendant que le courant joue.
 - **Pas de fondu enchaîné** entre deux morceaux : ils sont mis bout à bout.
