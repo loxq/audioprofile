@@ -3,6 +3,7 @@ package audioprofile
 import (
 	"io"
 	"math"
+	"slices"
 	"sync"
 )
 
@@ -43,6 +44,8 @@ type Switcher struct {
 	fadeAt  int       // trames de fondu déjà faites
 	emitted int64     // trames de sortie déjà produites : l'instant du signal auquel appartient la prochaine
 	out     []byte
+	buf     []byte // bloc de sortie
+	oldBuf  []byte // bloc de l'ancienne chaîne pendant un fondu
 	err     error
 
 	mu      sync.Mutex
@@ -95,11 +98,18 @@ func (s *Switcher) next() {
 			s.startFade(build)
 		}
 	}
-	buf := make([]byte, switchBlock*s.frameSize)
+	// tampons réutilisés : next n'est appelé que lorsque tout s.out, qui désigne s.buf, a été rendu
+	if s.buf == nil {
+		s.buf = make([]byte, switchBlock*s.frameSize)
+	}
+	buf := s.buf
 	n, err := io.ReadFull(s.cur, buf)
 	buf = buf[:n-n%s.frameSize]
 	if s.old != nil {
-		old := make([]byte, len(buf))
+		if s.oldBuf == nil {
+			s.oldBuf = make([]byte, switchBlock*s.frameSize)
+		}
+		old := s.oldBuf[:len(buf)]
 		m, _ := io.ReadFull(s.old, old)
 		m -= m % s.frameSize
 		s.mix(buf[:m], old[:m])
@@ -192,9 +202,11 @@ func (b *branch) Read(p []byte) (int, error) {
 		if h.err != nil {
 			return 0, h.err
 		}
-		buf := make([]byte, hubReadSize)
-		n, err := h.src.Read(buf)
-		h.data = append(h.data, buf[:n]...)
+		// la source écrit directement à la suite de l'historique, sans tampon intermédiaire
+		end := len(h.data)
+		h.data = slices.Grow(h.data, hubReadSize)
+		n, err := h.src.Read(h.data[end : end+hubReadSize])
+		h.data = h.data[:end+n]
 		h.err = err
 	}
 	n := copy(p, h.data[b.pos-h.base:])

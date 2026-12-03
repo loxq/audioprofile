@@ -333,6 +333,7 @@ type reader struct {
 	passthru  bool
 	next      *reader // chaîne suivante : elle reçoit les trames de celle-ci en flottants, sans quantification (nil : aucune)
 
+	buf     []byte // tampon de lecture, traité sur place
 	pending []byte // octets lus mais ne formant pas encore une trame complète
 	out     []byte // octets traités, pas encore rendus à l'appelant
 	err     error
@@ -353,7 +354,11 @@ func (r *reader) Read(p []byte) (int, error) {
 // fill lit un bloc depuis la source et traite les trames complètes.
 func (r *reader) fill() {
 	frameSize := r.channels * bytesPerSm
-	buf := make([]byte, readChunk*frameSize)
+	// le tampon est réutilisé : fill n'est appelé que lorsque tout r.out, qui le désigne, a été rendu
+	if r.buf == nil {
+		r.buf = make([]byte, readChunk*frameSize)
+	}
+	buf := r.buf
 	copy(buf, r.pending)
 	n, err := r.src.Read(buf[len(r.pending):])
 	total := len(r.pending) + n
