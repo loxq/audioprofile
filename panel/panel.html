@@ -87,7 +87,8 @@ dialog pre { white-space: pre-wrap; background: var(--bg); padding: 10px; border
   </label>
   <label id="intensity-wrap">Intensité <input id="intensity" type="range"> <output id="intensity-out"></output></label>
   <label id="level-wrap" title="Sonie des fichiers sources, à retrouver en sortie">Niveau source <select id="level"></select></label>
-  <label><input id="bypass" type="checkbox"> Original (A/B)</label>
+  <label title="Coupe tout le traitement. Pour comparer à niveau proche avec un profil, réglez « Niveau source » sur celui de vos fichiers ; l'écart restant se lit dans la colonne « Écart » des mesures."><input id="bypass" type="checkbox"> Original (A/B)</label>
+  <span id="ab-hint" class="muted" hidden>A/B à niveau différent : réglez « Niveau source »</span>
   <span class="spacer"></span>
   <span id="status" role="status" aria-live="polite">chargement…</span>
   <button id="yaml">Exporter</button>
@@ -289,6 +290,7 @@ function render() {
   $("#level").replaceChildren(h("option", { value: 0, selected: !state.level }, "inconnu"),
     ...levels.map((l) => h("option", { value: l, selected: l === state.level }, l + " LUFS")));
   $("#level-wrap").hidden = state.kind !== "profile";
+  $("#ab-hint").hidden = state.kind !== "profile" || !!state.level;
   const main = $("#main");
   const sections = [];
   if (state.kind === "profile") sections.push(...profileSections(state.profile));
@@ -476,7 +478,7 @@ async function init() {
   const I = schema.intensity;
   const inten = $("#intensity"); inten.min = I.min; inten.max = I.max; inten.step = 0.01;
   inten.addEventListener("input", () => { state.intensity = +inten.value; $("#intensity-out").textContent = fmt(state.intensity); schedule(); });
-  $("#level").addEventListener("change", (e) => { state.level = +e.target.value; schedule(); });
+  $("#level").addEventListener("change", (e) => { state.level = +e.target.value; $("#ab-hint").hidden = !!state.level; schedule(); });
   $("#bypass").addEventListener("change", (e) => { state.bypass = e.target.checked; schedule(); });
   $("#kind").addEventListener("change", async (e) => {
     state.kind = e.target.value; state.profile = null; state.amp = null;

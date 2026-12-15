@@ -232,6 +232,16 @@ func TestServe(t *testing.T) {
 	defer stop2()
 }
 
+// La page rappelle, à côté de la case A/B, que les niveaux ne sont pas égalisés tant que le niveau source est inconnu.
+func TestPageHasTheABHint(t *testing.T) {
+	body := do(Handler(&fake{}), "GET", "/", "", nil).Body.String()
+	for _, want := range []string{`id="ab-hint"`, `state.kind !== "profile" || !!state.level`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%q absent de la page", want)
+		}
+	}
+}
+
 // La page embarquée contient de quoi afficher les mesures et se brancher sur le flux d'événements.
 func TestPageHasTheMeters(t *testing.T) {
 	body := do(Handler(&fake{}), "GET", "/", "", nil).Body.String()

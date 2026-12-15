@@ -87,7 +87,15 @@ ffmpeg -loglevel error -stream_loop -1 -i musique.mp3 -f s16le -ar 44100 -ac 2 -
   - le **spectre** en 64 bandes (20 Hz à 20 kHz, échelle logarithmique), l'entrée en gris et la sortie en couleur, avec par-dessus, sur son propre axe (± 24 dB), la **courbe de l'égaliseur** en vigueur : on voit l'effet d'un réglage de bande pendant qu'on le fait. La case « courbe de l'égaliseur » la masque ; elle n'existe que pour un profil (pas pour un ampli ni l'original).
 
   Avec `-serve`, les mesures sont branchées automatiquement. Dans un programme à vous, créez deux `Meter` (voir [Mesure en continu](mesure.md#mesure-en-continu-meter)), enveloppez la source avec le premier et le flux traité avec le second, puis `Tuner.SetMeters(in, out)` avant de servir : la page reçoit les images par un flux d'événements (`GET /api/meters`, Server-Sent Events) et masque la section si le `Backend` ne mesure pas. La crête est une crête d'échantillon, pas une crête inter-échantillons.
-- **Comparer** : la case « Original (A/B) » coupe tout le traitement sans toucher aux réglages, pour juger à niveau égal du résultat.
+- **Comparer** : la case « Original (A/B) » coupe tout le traitement sans toucher aux réglages. Elle n'égalise pas les niveaux elle-même, et le plus fort paraît souvent meilleur. Avec un profil, réglez d'abord « Niveau source » sur la sonie de vos fichiers (la page le rappelle tant qu'il est « inconnu ») : la sortie revient alors près de ce niveau. Mesuré avec `radio-hits` sur huit morceaux, sortie comparée à l'original :
+
+  | « Niveau source » | Écart |
+  |-------------------|-------|
+  | inconnu, morceaux non normalisés | de −2,9 à +5,5 LU |
+  | −15, morceaux normalisés à −15 | de −1,0 à +1,2 LU |
+  | −11, morceaux normalisés à −11 | de −1,5 à +0,5 LU |
+
+  L'écart restant se lit dans la colonne « Écart » des mesures. Avec un plafond de sortie (`-ceiling`), la version traitée peut perdre encore un peu de niveau, l'original non. La commande a aussi [`-ab`](cli.md), qui égalise les sonies mais alterne seule et lit tout le morceau avant de jouer.
 - **Garder un réglage** : « Exporter » donne le YAML du profil ou de l'ampli (à coller dans le fichier de `-config`) et la ligne de commande équivalente, effets compris.
 - **Départ** : l'état de départ est celui de la ligne de commande, `-config` compris. Sans `-profile` ni `-amp`, on part sans traitement et on choisit dans la page.
 - **Réglages refusés** : une valeur hors bornes (ou deux paramètres incompatibles, comme `depth` plus grand que `delay` d'un chorus) s'affiche en rouge et ne change rien à ce qu'on entend.
