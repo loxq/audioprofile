@@ -86,7 +86,7 @@ Les mêmes `Meter` servent à la **surveillance en exploitation**, sans page : l
 
 ## Garder le niveau des fichiers
 
-Si vos fichiers sont normalisés à un niveau connu (réglage par client), passez-le à la chaîne : `live.Pipeline{Level: -15, …}`, ou `ApplyProfileAtLevel`. Il est conservé d'un profil à l'autre. Voir [Garder le niveau de la source](profils.md#garder-le-niveau-de-la-source).
+Si vos fichiers sont normalisés à un niveau connu (réglage propre à chaque station), passez-le à la chaîne : `live.Pipeline{Level: -15, …}`, ou `ApplyProfileAtLevel`. Il est conservé d'un profil à l'autre. Voir [Garder le niveau de la source](profils.md#garder-le-niveau-de-la-source).
 
 ## Le Switcher
 

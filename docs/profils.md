@@ -103,7 +103,7 @@ La saturation ([saturation.go](../saturation.go)) applique, sur le signal normal
 
 ## Garder le niveau de la source
 
-Un profil change la sonie. Quand tous vos fichiers sont normalisés au même niveau (par exemple −11, −15 ou −19 LUFS selon le client), `ApplyProfileAtLevel` le rend en sortie :
+Un profil change la sonie. Quand tous vos fichiers sont normalisés au même niveau (par exemple −15 LUFS, selon la station), `ApplyProfileAtLevel` le rend en sortie :
 
 ```go
 func ApplyProfileAtLevel(src io.Reader, sampleRate, channels int, s ProfileSettings, intensity, levelLUFS float64) io.Reader
