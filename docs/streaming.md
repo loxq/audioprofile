@@ -104,7 +104,8 @@ Le panneau, `Watch` et `config` ne servent qu'à régler et déboguer. Une fois 
 
 - gardez une chaîne fixe : `audioprofile.ApplyProfile(src, rate, channels, audioprofile.Rock, 1)`, ou les briques assemblées à la main (voir [Les briques](briques.md)), ou des réglages de profil gardés en Go (`Profile.Settings()` puis `ApplyProfileSettings`) ;
 - l'export du panneau (« Exporter ») donne le YAML du profil réglé et la ligne de commande équivalente ;
-- `fx.Parse` reste utile en production pour construire une chaîne d'effets depuis un texte ou une configuration de votre application.
+- `fx.Parse` reste utile en production pour construire une chaîne d'effets depuis un texte ou une configuration de votre application ;
+- avant un encodage mp3, baissez le plafond du limiteur : −1 dBFS ne suffit pas à moins de 320 kbit/s ([Crêtes après encodage mp3](cretes-mp3.md)).
 
 ## Brancher un autre moteur sur le panneau
 

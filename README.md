@@ -153,6 +153,7 @@ examples/webradio/  une webradio Go → Icecast : playlist, décodage, traitemen
 | [Dans un programme de streaming](docs/streaming.md) | les paquets, le `Switcher`, brancher le tout, la production |
 | [Référence Go](https://pkg.go.dev/github.com/loxq/audioprofile) | la documentation des paquets et leurs exemples exécutables (`go doc`, pkg.go.dev) |
 | [Mémoire et charge](docs/memoire.md) | ce que consomme la chaîne, mesuré sur une longue diffusion |
+| [Crêtes après encodage mp3](docs/cretes-mp3.md) | de combien la sortie dépasse le plafond une fois encodée, et le réglage à prendre |
 | [Limites connues](docs/limites.md) | ce qui n'est pas fait, ce qui n'a pas été validé à l'oreille |
 | [Tests](docs/tests.md) | ce que chaque test vérifie |
 

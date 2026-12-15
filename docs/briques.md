@@ -106,7 +106,7 @@ Limiteur de crête **à anticipation** : aucune crête d'échantillon ne dépass
 - **Aucune latence visible** : le signal est retardé de l'anticipation en interne, mais la sortie est recalée : même longueur et même alignement que l'entrée (le tampon est vidé en fin de flux).
 - **Transparent sous le plafond** : tant qu'aucune crête ne dépasse, le signal ressort **bit à bit identique**.
 - Détection liée : le même gain pour tous les canaux.
-- Le plafond porte sur les valeurs d'échantillons, pas sur les crêtes inter-échantillons (*true peak*) : un convertisseur en aval peut en reconstruire qui dépassent de 1 à 2 dB. Prenez `-1` dBFS pour avoir de la marge.
+- Le plafond porte sur les valeurs d'échantillons, pas sur les crêtes inter-échantillons (*true peak*) : un convertisseur en aval peut en reconstruire qui dépassent de 1 à 2 dB. `-1` dBFS laisse un peu de marge, mais pas assez avant un encodage mp3 à moins de 320 kbit/s : voir [Crêtes après encodage mp3](cretes-mp3.md).
 - Dans une chaîne de profil, le limiteur remplace le plafond doux : il est le dernier étage.
 
 
