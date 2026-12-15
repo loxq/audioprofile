@@ -334,7 +334,31 @@ func TestRadioPanelTunesTheOutgoingStream(t *testing.T) {
 	}
 }
 
+// -ceiling arrive jusqu'au flux envoyé à Icecast : le même morceau sort bien plus bas avec un plafond à -30 dBFS.
+func TestRadioCeiling(t *testing.T) {
+	needFFmpeg(t)
+	dir := t.TempDir()
+	makeTrack(t, dir, "t.mp3", 2)
+	pl := writeFile(t, dir, "playlist.txt", "t.mp3 | A\n")
+	level := func(ceiling float64) float64 {
+		ice := newFakeIcecast(t)
+		var logs syncLog
+		o := radioOptions(t, pl, ice.URL("/live"), logs.logf)
+		o.ceiling = ceiling
+		r := run(t, o)
+		r.Wait()
+		levels := decodeLevels(t, ice.Sources()[0].Body())
+		return mean(levels[1 : len(levels)-1])
+	}
+	free, capped := level(0), level(-30)
+	if capped > -32 || free-capped < 6 {
+		t.Errorf("niveau %.1f dBFS sans plafond, %.1f avec un plafond à -30", free, capped)
+	}
+}
+
 // ---------------------------------------------------------------- unités : planning, source, annonces
+
+// ---------------------------------------------------------------- la liste
 
 func TestParsePlaylist(t *testing.T) {
 	text := `# la liste du matin

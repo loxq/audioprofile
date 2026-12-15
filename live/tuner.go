@@ -133,6 +133,9 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 	if err := checkLevel(s.Level); err != nil {
 		return nil, s, err
 	}
+	if err := checkCeiling(t.pl.Ceiling); err != nil {
+		return nil, s, err
+	}
 	pl := t.pl
 	pl.Level = s.Level
 	pl.Intensity, pl.Profile, pl.Amp, pl.Cabinet = s.Intensity, "", "", false
@@ -252,6 +255,9 @@ func (t *Tuner) Export() (string, error) {
 	}
 	if s.Kind == panel.KindProfile && s.Level != 0 {
 		args = append(args, "-level", fmt.Sprint(s.Level))
+	}
+	if t.pl.Ceiling != 0 {
+		args = append(args, "-ceiling", fmt.Sprint(t.pl.Ceiling))
 	}
 	for _, e := range s.FX {
 		if !e.Enabled {

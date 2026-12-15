@@ -32,6 +32,7 @@ type options struct {
 	profile   string   // profil par défaut ; vide : pas de traitement
 	intensity float64  // intensité du profil
 	level     float64  // sonie des fichiers (LUFS), conservée par les profils ; 0 : non compensée
+	ceiling   float64  // plafond de sortie (dBFS), pour la marge avant l'encodage ; 0 : aucun plafond ajouté
 	fx        []string // effets après le profil, au format de fx.Parse
 	panel     string   // adresse du panneau de réglage (loopback) ; vide : pas de panneau
 	loop      bool     // repasser la liste quand elle est finie
@@ -128,7 +129,7 @@ func start(parent context.Context, o options) (*radio, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl := live.Pipeline{Level: o.level, Profile: o.profile, Intensity: o.intensity, Rate: o.rate, Channels: o.channels, FX: o.fx}
+	pl := live.Pipeline{Level: o.level, Ceiling: o.ceiling, Profile: o.profile, Intensity: o.intensity, Rate: o.rate, Channels: o.channels, FX: o.fx}
 	build, err := pl.Build(cfg)
 	if err != nil {
 		return nil, err

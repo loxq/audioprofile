@@ -35,6 +35,7 @@ func main() {
 	flag.StringVar(&o.profile, "profile", "", "profil par défaut, pour les morceaux qui n'en demandent pas (vide : aucun traitement)")
 	flag.Float64Var(&o.intensity, "intensity", 1, "intensité du profil")
 	flag.Float64Var(&o.level, "level", 0, "sonie de vos fichiers en LUFS (par exemple -15) : les profils la conservent (0 : non compensé)")
+	flag.Float64Var(&o.ceiling, "ceiling", 0, "plafond de sortie en dBFS, pour garder de la marge avant l'encodage mp3 (par exemple -3 à 128k, -2 à 192k ; 0 : aucun plafond ajouté)")
 	flag.Var(&fx, "fx", "effet après le profil, au format nom:cle=valeur (répétable)")
 	flag.StringVar(&o.panel, "panel", "", "adresse du panneau de réglage, par exemple 127.0.0.1:8080 (vide : pas de panneau)")
 	flag.BoolVar(&o.loop, "loop", true, "repasser la liste quand elle est finie")

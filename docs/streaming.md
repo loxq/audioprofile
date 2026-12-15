@@ -39,7 +39,7 @@ defer stop()
 // ou : stop, _ := live.Watch("reglages.yaml", sw, pl, live.WatchOptions{Logf: log.Printf})
 ```
 
-- `live.Pipeline` décrit la chaîne (un profil **ou** un ampli, puis des effets au format de `fx.Parse`). `Build(cfg)` la vérifie et renvoie la fonction que `NewSwitcher` et `Swap` attendent.
+- `live.Pipeline` décrit la chaîne (un profil **ou** un ampli, puis des effets au format de `fx.Parse`, puis un plafond de sortie facultatif, `Ceiling`). `Build(cfg)` la vérifie et renvoie la fonction que `NewSwitcher` et `Swap` attendent.
 - `live.Watch` recharge le fichier quand il change ; `panel.Serve` ouvre le panneau. Les deux passent par `Switcher.Swap`. Ils sont exclusifs dans la commande (le panneau et le fichier se corrigeraient mutuellement), pas dans la bibliothèque : à vous de décider.
 - Le serveur du panneau n'a pas de mot de passe. Ne l'écoutez que sur une adresse de bouclage (`127.0.0.1`) ; voir [Régler en direct](reglage.md#panneau-de-réglage--serve) pour ce qu'il refuse.
 
@@ -105,7 +105,7 @@ Le panneau, `Watch` et `config` ne servent qu'à régler et déboguer. Une fois 
 - gardez une chaîne fixe : `audioprofile.ApplyProfile(src, rate, channels, audioprofile.Rock, 1)`, ou les briques assemblées à la main (voir [Les briques](briques.md)), ou des réglages de profil gardés en Go (`Profile.Settings()` puis `ApplyProfileSettings`) ;
 - l'export du panneau (« Exporter ») donne le YAML du profil réglé et la ligne de commande équivalente ;
 - `fx.Parse` reste utile en production pour construire une chaîne d'effets depuis un texte ou une configuration de votre application ;
-- avant un encodage mp3, baissez le plafond du limiteur : −1 dBFS ne suffit pas à moins de 320 kbit/s ([Crêtes après encodage mp3](cretes-mp3.md)).
+- avant un encodage mp3, gardez de la marge : `live.Pipeline{Ceiling: -3, …}` plafonne toute la chaîne ; le −1 dBFS des profils `radio-*` ne suffit pas à moins de 320 kbit/s ([Crêtes après encodage mp3](cretes-mp3.md)).
 
 ## Brancher un autre moteur sur le panneau
 

@@ -37,7 +37,8 @@ const (
 //
 // Le plafond porte sur les valeurs d'échantillons, pas sur les crêtes
 // inter-échantillons (true peak) : un convertisseur en aval peut en reconstruire
-// qui dépassent de 1 à 2 dB. Prenez un plafond de −1 dBFS pour de la marge.
+// qui dépassent de 1 à 2 dB. Un plafond de −1 dBFS laisse un peu de marge, mais pas assez avant un encodage mp3 à moins
+// de 320 kbit/s (docs/cretes-mp3.md).
 //
 // Le flux est renvoyé tel quel si sampleRate <= 0 ou si CeilingDB est NaN.
 func Limiter(src io.Reader, sampleRate, channels int, s LimiterSettings) io.Reader {

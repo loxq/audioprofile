@@ -50,7 +50,7 @@ Il a été simulé, hors de la bibliothèque : la sortie du profil est suréchan
 
 ## Baisser le plafond
 
-Aucun changement de la bibliothèque n'est nécessaire. À partir de ces mesures, des points de départ selon le débit :
+À partir de ces mesures, des points de départ selon le débit :
 
 | Débit de l'encodeur | Plafond |
 |---------------------|---------|
@@ -60,47 +60,18 @@ Aucun changement de la bibliothèque n'est nécessaire. À partir de ces mesures
 
 Ils ne garantissent pas l'absence de dépassement : il en reste en dessous de 256 kbit/s et, à 320, sur 3 fichiers sur 56 (+0,1 dBFS au plus).
 
-**Un débit fixe** : dans le [fichier de réglages](reglage.md), pour chaque profil utilisé.
-
-```yaml
-profiles:
-  radio-hits:
-    limiter:
-      ceiling: -2
-```
-
-**Un débit propre à chaque flux** : réglez le plafond en Go, au moment de construire la chaîne.
+Le plafond de sortie se règle avec `live.Pipeline.Ceiling`, propre à chaque flux, ou avec [`-ceiling`](cli.md#plafonner-la-sortie--ceiling) dans la commande :
 
 ```go
-cfg, err := config.Load("reglages.yaml") // "" : les valeurs par défaut
-if err != nil {
-	panic(err)
-}
-pl := live.Pipeline{Profile: "radio-hits", Intensity: 1, Rate: 44100, Channels: 2}
-kbps := 128 // le débit de l'encodeur de ce flux
-
-ps, ok := cfg.Profile(pl.Profile)
-if !ok {
-	panic("profil inconnu : " + pl.Profile)
-}
-if ps.Limiter != nil {
-	limiteur := *ps.Limiter // une copie : cfg garde ses réglages
-	switch {
-	case kbps >= 320:
-		limiteur.CeilingDB = -1
-	case kbps >= 192:
-		limiteur.CeilingDB = -2
-	default:
-		limiteur.CeilingDB = -3
-	}
-	ps.Limiter = &limiteur
-}
-build := pl.Assemble(ps, audioprofile.TubeAmpSettings{}, nil) // nil : aucun effet après le profil
+pl := live.Pipeline{Profile: "radio-hits", Intensity: 1, Rate: 44100, Channels: 2, Ceiling: -3} // flux à 128 kbit/s
+build, _ := pl.Build(nil)
 sw := audioprofile.NewSwitcher(src, pl.Rate, pl.Channels, build)
 io.Copy(out, sw)
 ```
 
-`build` sert aussi à `Swap`, pour changer de profil en cours de diffusion. Le plafond vaut aussi quand le niveau de la source est donné (`-level`, `ApplyProfileAtLevel`) : vérifié avec `radio-hits`, la sortie plafonne à la valeur demandée.
+Aucune crête d'échantillon de la chaîne ne dépasse ce plafond, effets compris, y compris quand le niveau de la source est donné (`Level`). Sur un profil à limiteur sans effets, cela revient à abaisser son limiteur, ce qui a été mesuré ici. Avec un autre profil, un ampli ou des effets, un limiteur est ajouté en fin de chaîne : le plafond est tenu, mais ces cas n'ont pas été mesurés après encodage.
+
+Sans le paquet `live`, baissez le plafond du limiteur du profil (`ProfileSettings.Limiter.CeilingDB`, ou `limiter: {ceiling: -3}` dans le [fichier de réglages](reglage.md)).
 
 ## Les limites de la mesure
 

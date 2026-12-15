@@ -46,7 +46,7 @@ ffmpeg -loglevel error -i musique.mp3 -f s16le -ar 44100 -ac 2 - \
 | `-cabinet`    | `false` | Avec `-amp` : ajoute la simulation de baffle (son étouffé sur un morceau complet) |
 | `-intensity`  | `1`     | Profil ou ampli : `0` = aucun effet, `1` = réglage complet, jusqu'à `3` pour l'exagérer |
 | `-target-lufs` | —      | Amène la sonie intégrée de la sortie à cette valeur (de −70 à 0 LUFS) ; lit tout le flux |
-| `-ceiling`    | `-1`    | Avec `-target-lufs` : plafond des crêtes d'échantillon, en dBFS (de −40 à 0) |
+| `-ceiling`    | —       | Plafond des crêtes d'échantillon, en dBFS (de −40 à 0) : de toute la chaîne ([détail](#plafonner-la-sortie--ceiling)), ou de la normalisation avec `-target-lufs` (−1 si absent) |
 | `-fx`         | —       | Ajoute un effet après le profil ou l'ampli (répétable ; voir [`-fx`](#ajouter-des-effets--fx)) |
 | `-list-fx`    | —       | Affiche les effets de `-fx` et leurs paramètres et quitte |
 | `-loudness`   | `false` | Affiche sur la sortie d'erreur la sonie (intégrée, plage, crête) de l'original et du traité |
@@ -79,6 +79,16 @@ audioprofile -profile radio-hits -level -15 -loudness < entree.raw > sortie.raw
 ```
 
 `-level` s'utilise avec `-profile` (ou `-serve`), pas avec `-amp`. Les effets `-fx` viennent après la compensation et peuvent déplacer le niveau.
+
+## Plafonner la sortie (`-ceiling`)
+
+`-ceiling -3` garantit qu'aucune crête d'échantillon de la sortie ne dépasse −3 dBFS, quels que soient le profil, l'ampli et les effets. C'est la marge à garder avant un encodage mp3 ([quelle valeur selon le débit](cretes-mp3.md)).
+
+```sh
+audioprofile -profile radio-hits -ceiling -3 < entree.raw > sortie.raw
+```
+
+Le limiteur d'un profil est abaissé à cette valeur (il garde la sienne si elle est plus basse), et un dernier limiteur couvre le reste. Absent ou 0 : aucun plafond ajouté. Sous le plafond, le signal est inchangé. Avec `-target-lufs`, `-ceiling` est le plafond de la normalisation, et `-1` s'il est absent.
 
 ## Ajouter des effets (`-fx`)
 
@@ -192,7 +202,7 @@ Le « limiteur intervenu » de la première sortie vient des crêtes de ce morce
 La normalisation vient **après** le profil ou l'ampli : la sonie « avant » du résumé est celle du signal déjà traité. Avec `-profile flat`, c'est une simple normalisation. `-ceiling` règle le plafond des crêtes (−1 dBFS par défaut). Si la cible n'est pas atteignable, la sortie est la meilleure approche possible et le résumé l'explique : `Normalisation : cible de -3.0 LUFS non atteinte : -7.9 LUFS obtenus, à partir de -19.2 (le limiteur à -1 dBFS empêche d'aller plus fort).` (mesuré sur le morceau calme de `testdata/`).
 
 - **Le flux entier est lu avant d'écrire**, comme avec `-ab` : mémoire proportionnelle à la durée (mesuré : 247 Mo pour un morceau de 3 min 51 s), et seule la partie gain + limiteur est refaite à chaque passe de normalisation (le profil ou l'ampli ne tourne qu'une fois). `-loudness` seul, lui, reste au fil de l'eau (11 Mo).
-- `-target-lufs` et `-ab` sont exclusifs (`-ab` égalise déjà les sonies) ; `-ceiling` sans `-target-lufs` est une erreur.
+- `-target-lufs` et `-ab` sont exclusifs (`-ab` égalise déjà les sonies) .
 - Le plafond porte sur les crêtes d'échantillon, pas sur les crêtes inter-échantillons (*true peak*).
 
 **`-rate` et `-channels` doivent correspondre aux options `-ar` et `-ac` de ffmpeg** : le flux brut n'a pas d'en-tête, l'outil ne peut pas les deviner. Une valeur incorrecte ne provoque pas d'erreur mais donne un son faux (basses et aigus mal placés, canaux mélangés).

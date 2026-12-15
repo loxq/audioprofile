@@ -58,6 +58,7 @@ Les profils sont ceux de la bibliothèque (`radio-talk`, `radio-hits`, `tube`…
 | `-rate`, `-channels` | format du flux traité : 44100 Hz, 2 canaux (doit être celui de vos fichiers) |
 | `-config`, `-profile`, `-intensity`, `-fx` | profils personnalisés, profil par défaut (vide : aucun traitement), intensité, effets après le profil |
 | `-level -15` | niveau de vos fichiers en LUFS, conservé par les profils ([détail](../../docs/profils.md#garder-le-niveau-de-la-source)) ; 0 : non compensé |
+| `-ceiling -3` | plafond de sortie en dBFS, pour garder de la marge avant l'encodage mp3 ([quelle valeur selon `-bitrate`](../../docs/cretes-mp3.md)) ; 0 : aucun plafond ajouté |
 | `-admin-user`, `-admin-password` | administration d'Icecast : annonce le titre en cours (vide : pas d'annonce) |
 | `-panel 127.0.0.1:8080` | ouvre le panneau de réglage sur le flux qui part vers Icecast, avec ses vumètres, sa sonie et son spectre avant / après |
 | `-loop` | repasser la liste quand elle est finie (vrai par défaut) |

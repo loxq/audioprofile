@@ -546,13 +546,41 @@ func TestTargetLUFSFlagErrors(t *testing.T) {
 		{[]string{"-profile", "rock", "-target-lufs", "-14", "-ceiling", "3"}, "-ceiling doit être dans [-40, 0]"},
 		{[]string{"-profile", "rock", "-target-lufs", "-14", "-ceiling", "NaN"}, "-ceiling doit être dans [-40, 0]"},
 		{[]string{"-profile", "rock", "-target-lufs", "-14", "-ceiling", "-80"}, "-ceiling doit être dans [-40, 0]"},
-		{[]string{"-profile", "rock", "-ceiling", "-2"}, "-ceiling ne s'utilise qu'avec -target-lufs"},
+		{[]string{"-profile", "rock", "-ceiling", "3"}, "-ceiling doit être dans [-40, 0]"},
+		{[]string{"-profile", "rock", "-ceiling", "NaN"}, "-ceiling doit être dans [-40, 0]"},
 		{[]string{"-profile", "rock", "-ab", "-target-lufs", "-14"}, "-target-lufs et -ab sont exclusifs"},
 	} {
 		_, _, err := runCLI(t, in, tc.args...)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%v : erreur %v, attendu %q", tc.args, err, tc.want)
 		}
+	}
+}
+
+// -ceiling sans -target-lufs plafonne la chaîne ; absent ou 0, rien ne change.
+func TestCeilingFlag(t *testing.T) {
+	in := music(16000, 16000)
+	free, _, err := runCLI(t, in, "-profile", "radio-hits")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero, _, _ := runCLI(t, in, "-profile", "radio-hits", "-ceiling", "0")
+	if zero != free {
+		t.Error("-ceiling 0 ne doit rien changer")
+	}
+	capped, _, err := runCLI(t, in, "-profile", "radio-hits", "-ceiling", "-6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := 32768*math.Pow(10, -6.0/20) + 0.5
+	peak := func(s string) (p float64) {
+		for i := 0; i+1 < len(s); i += 2 {
+			p = math.Max(p, math.Abs(float64(int16(uint16(s[i])|uint16(s[i+1])<<8))))
+		}
+		return p
+	}
+	if peak(free) <= limit || peak(capped) > limit || len(capped) != len(in) {
+		t.Errorf("crêtes : %g sans plafond, %g avec (limite %g), %d octets sur %d", peak(free), peak(capped), limit, len(capped), len(in))
 	}
 }
 

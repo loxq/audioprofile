@@ -49,7 +49,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		abSeconds  = fs.Float64("ab-seconds", 5, "avec -ab : durée de chaque segment, en secondes")
 		abDelay    = fs.Float64("ab-delay", 0, "avec -ab : retarde l'affichage de A / B de ce nombre de secondes, pour tenir compte de la mémoire tampon du lecteur (ffplay lit environ 1 s d'avance)")
 		targetLUFS = fs.Float64("target-lufs", 0, "amène la sonie intégrée de la sortie à cette valeur (LUFS, de -70 à 0 ; -14 : streaming, -23 : diffusion EBU R128), avec un limiteur sur les crêtes (lit tout le flux avant d'écrire)")
-		ceiling    = fs.Float64("ceiling", -1, "avec -target-lufs : plafond des crêtes d'échantillon en dBFS, de -40 à 0")
+		ceiling    = fs.Float64("ceiling", -1, "plafond des crêtes d'échantillon en dBFS, de -40 à 0. Avec -target-lufs : celui de la normalisation (-1 si absent). Sans : aucune crête de la chaîne ne le dépasse (marge avant un encodage mp3) ; absent ou 0 : aucun plafond ajouté")
 		loudness   = fs.Bool("loudness", false, "affiche sur la sortie d'erreur la sonie (EBU R128 : intégrée, plage, crête) de l'original et du traité")
 		rate       = fs.Int("rate", 44100, "fréquence d'échantillonnage en Hz (doit correspondre à celle de ffmpeg)")
 		channels   = fs.Int("channels", 2, "nombre de canaux (doit correspondre à celui de ffmpeg)")
@@ -92,6 +92,7 @@ flux avant de jouer : mémoire proportionnelle à la durée, quelques secondes d
 Mesurer : -loudness affiche la sonie (EBU R128) avant et après, sur la sortie d'erreur.
 Régler la sonie : -target-lufs -14 amène la sortie à -14 LUFS (plafond des crêtes : -ceiling).
 Lit tout le flux avant d'écrire, comme -ab.
+Garder de la marge avant un encodage mp3 : -ceiling -3, sans -target-lufs, au fil de l'eau.
 
 Options :
 `)
@@ -184,8 +185,8 @@ Options :
 			return errors.New("-watch et -target-lufs sont exclusifs : -target-lufs lit tout le flux avant d'écrire")
 		}
 	}
-	if set["ceiling"] && !set["target-lufs"] {
-		return errors.New("-ceiling ne s'utilise qu'avec -target-lufs")
+	if set["ceiling"] && (math.IsNaN(*ceiling) || *ceiling < -40 || *ceiling > 0) {
+		return fmt.Errorf("-ceiling doit être dans [-40, 0] (reçu %g)", *ceiling)
 	}
 	if set["target-lufs"] {
 		if *ab {
@@ -193,9 +194,6 @@ Options :
 		}
 		if math.IsNaN(*targetLUFS) || *targetLUFS < -70 || *targetLUFS > 0 {
 			return fmt.Errorf("-target-lufs doit être dans [-70, 0] (reçu %g)", *targetLUFS)
-		}
-		if math.IsNaN(*ceiling) || *ceiling < -40 || *ceiling > 0 {
-			return fmt.Errorf("-ceiling doit être dans [-40, 0] (reçu %g)", *ceiling)
 		}
 	}
 	if *rate <= 0 {
@@ -211,6 +209,9 @@ Options :
 		return errors.New("-level ne s'utilise qu'avec -profile")
 	}
 	pl := live.Pipeline{Level: *level, Profile: *profile, Amp: *amp, Cabinet: *cabinet, Intensity: *intensity, Rate: *rate, Channels: *channels, FX: fxs}
+	if set["ceiling"] && !set["target-lufs"] { // avec -target-lufs, c'est la normalisation qui tient le plafond
+		pl.Ceiling = *ceiling
+	}
 	process, err := pl.Build(cfg)
 	if err != nil {
 		return err
