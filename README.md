@@ -163,3 +163,7 @@ Les réglages des profils sont des **points de départ vérifiés par mesure**, 
 ```sh
 go test ./...
 ```
+
+## Licence
+
+[MIT](LICENSE) © 2026 Adrien Loxq.
