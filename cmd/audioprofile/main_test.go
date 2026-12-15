@@ -582,6 +582,11 @@ func TestCeilingFlag(t *testing.T) {
 	if peak(free) <= limit || peak(capped) > limit || len(capped) != len(in) {
 		t.Errorf("crêtes : %g sans plafond, %g avec (limite %g), %d octets sur %d", peak(free), peak(capped), limit, len(capped), len(in))
 	}
+	// avec -target-lufs et sans -ceiling, la normalisation garde son plafond de -1 dBFS
+	loud, _, err := runCLI(t, in, "-profile", "flat", "-target-lufs", "0")
+	if at := 32768*math.Pow(10, -1.0/20) + 0.5; err != nil || peak(loud) > at || peak(loud) < at-100 {
+		t.Errorf("-target-lufs sans -ceiling : crête %g, attendu près de %g (%v)", peak(loud), at, err)
+	}
 }
 
 // Sans -target-lufs, la sortie est inchangée : les nouvelles options n'ont aucun effet par défaut.

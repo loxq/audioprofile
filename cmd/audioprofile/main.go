@@ -49,7 +49,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		abSeconds  = fs.Float64("ab-seconds", 5, "avec -ab : durée de chaque segment, en secondes")
 		abDelay    = fs.Float64("ab-delay", 0, "avec -ab : retarde l'affichage de A / B de ce nombre de secondes, pour tenir compte de la mémoire tampon du lecteur (ffplay lit environ 1 s d'avance)")
 		targetLUFS = fs.Float64("target-lufs", 0, "amène la sonie intégrée de la sortie à cette valeur (LUFS, de -70 à 0 ; -14 : streaming, -23 : diffusion EBU R128), avec un limiteur sur les crêtes (lit tout le flux avant d'écrire)")
-		ceiling    = fs.Float64("ceiling", -1, "plafond des crêtes d'échantillon en dBFS, de -40 à 0. Avec -target-lufs : celui de la normalisation (-1 si absent). Sans : aucune crête de la chaîne ne le dépasse (marge avant un encodage mp3) ; absent ou 0 : aucun plafond ajouté")
+		ceiling    = fs.Float64("ceiling", 0, "plafond des crêtes d'échantillon en dBFS, de -40 à 0. Avec -target-lufs : celui de la normalisation (-1 si absent). Sans : aucune crête de la chaîne ne le dépasse (marge avant un encodage mp3) ; absent ou 0 : aucun plafond ajouté")
 		loudness   = fs.Bool("loudness", false, "affiche sur la sortie d'erreur la sonie (EBU R128 : intégrée, plage, crête) de l'original et du traité")
 		rate       = fs.Int("rate", 44100, "fréquence d'échantillonnage en Hz (doit correspondre à celle de ffmpeg)")
 		channels   = fs.Int("channels", 2, "nombre de canaux (doit correspondre à celui de ffmpeg)")
@@ -246,6 +246,9 @@ Options :
 		return out.Flush()
 	}
 	if set["target-lufs"] {
+		if !set["ceiling"] {
+			*ceiling = -1 // plafond de la normalisation quand -ceiling est absent
+		}
 		if err := runNormalize(out, stderr, stdin, process, *rate, *channels, audioprofile.NormalizeOptions{TargetLUFS: *targetLUFS, CeilingDB: *ceiling}, *loudness); err != nil {
 			return err
 		}
