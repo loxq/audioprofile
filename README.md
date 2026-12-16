@@ -4,7 +4,7 @@ Des briques de traitement audio **composables** pour Go, quelques préréglages 
 
 Tout se fait **au fil de l'eau** sur des `io.Reader` : on branche un flux PCM, on récupère un autre `io.Reader`, sans charger le fichier en mémoire. Les briques s'enchaînent.
 
-[![Le panneau de réglage d'audioprofile en train de régler le profil radio-hits : vumètres, sonie et spectre avant / après (la sortie est environ 5 LU plus forte) avec la courbe de l'égaliseur en pointillés, puis les curseurs des bandes, du compresseur, du limiteur et de la largeur stéréo](docs/audioprofile-web.png)](docs/reglage.md#panneau-de-réglage--serve)
+[![Le panneau de réglage d'audioprofile en train de régler le profil radio-hits : vumètres, sonie et spectre avant / après (« Niveau source » à −15 LUFS, la sortie reste à environ 1 LU de l'entrée) avec la courbe de l'égaliseur en pointillés, puis les curseurs des bandes, du compresseur, du limiteur et de la largeur stéréo](docs/audioprofile-web.png)](docs/reglage.md#panneau-de-réglage--serve)
 
 *Le panneau de réglage (`-serve`) pendant la lecture, sur le profil `radio-hits` : vumètres, sonie et spectre avant / après avec la courbe de l'égaliseur, et les curseurs du profil, appliqués en direct.*
 
