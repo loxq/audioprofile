@@ -1,59 +1,59 @@
-# Mesure de sonie, normalisation et comparaison A/B
+# Loudness measurement, normalization and A/B comparison
 
-[← Retour au README](../README.md)
+[← Back to the README](../README.md)
 
-## Mesure de sonie
+## Loudness measurement
 
 ```go
 type Loudness struct {
-	IntegratedLUFS float64 // sonie intégrée (valable si Valid)
-	RangeLU        float64 // plage de sonie, LRA (valable si HasRange)
-	PeakDBFS       float64 // crête d'échantillon
+	IntegratedLUFS float64 // integrated loudness (valid if Valid)
+	RangeLU        float64 // loudness range, LRA (valid if HasRange)
+	PeakDBFS       float64 // sample peak
 	Valid, HasRange bool
 }
 
 func MeasureLoudness(src io.Reader, sampleRate, channels int) (Loudness, error)
-func NewLoudnessMeter(sampleRate, channels int) *LoudnessMeter // io.Writer : Write, puis Loudness()
+func NewLoudnessMeter(sampleRate, channels int) *LoudnessMeter // io.Writer: Write, then Loudness()
 ```
 
-Mesure selon l'**UIT-R BS.1770-4** et l'**EBU R128**, la référence de la diffusion et du streaming :
+Measures according to **ITU-R BS.1770-4** and **EBU R128**, the reference for broadcast and streaming:
 
-- **Sonie intégrée (LUFS)** : le signal passe par la pondération K (un shelf aigu de +4 dB vers 1,7 kHz qui modélise la tête, puis un passe-haut à 38 Hz), puis l'énergie est moyennée par blocs de 400 ms (recouvrement de 75 %) avec une **double porte** : −70 LUFS absolu, puis −10 LU sous la moyenne des blocs restants. Les passages calmes et le silence ne tirent donc pas la mesure vers le bas. Les portes se calculent sur la moyenne des énergies, jamais sur une moyenne de valeurs en LUFS.
-- **Plage de sonie (LRA, EBU Tech 3342)** : écart entre les centiles 10 % et 95 % des niveaux à court terme (3 s), après les portes −70 LUFS et −20 LU. Un signal stable donne 0 ; deux niveaux séparés de 10 dB donnent environ 10 LU. C'est la mesure de la **dynamique** à l'échelle d'un morceau.
-- **Crête d'échantillon (dBFS)** : pas la crête inter-échantillons (*true peak*).
-- Étalonnage : un sinus de 1 kHz à X dBFS sur les deux canaux donne X LUFS (−23 dBFS → −23,0 LUFS, cas d'essai de l'EBU Tech 3341) ; sur un seul canal, 3,01 dB de moins.
-- **Au fil de l'eau** : `LoudnessMeter` reçoit les octets par `Write`, par morceaux de n'importe quelle taille (même octet par octet : le résultat est identique), et ne garde que l'énergie de chaque pas de 100 ms (environ 10 valeurs par seconde).
-- **Résultat « non valable »** (`Valid` ou `HasRange` faux, jamais `-Inf` ni `NaN`) : silence, flux vide, moins de 400 ms de signal audible, et pour la plage, moins de 3 s.
-- Tous les canaux ont le même poids : exact en mono et en stéréo, approché au-delà (la recommandation pondère les canaux d'ambiance de 5.1 et ignore le canal des basses).
-- **Recoupé avec ffmpeg** : sur deux signaux synthétiques à 48 kHz, l'écart avec le filtre `ebur128` de ffmpeg est de 0,007 LU sur la sonie intégrée et de 0,001 LU sur la plage ; sur les trois morceaux de `testdata/` et une sortie traitée, il est d'au plus 0,1 LU (sonie intégrée et plage), à l'arrondi de l'affichage près. Les coefficients du filtre à 48 kHz sont ceux de la table de la recommandation, à 10⁻⁹ près.
+- **Integrated loudness (LUFS)**: the signal goes through K-weighting (a +4 dB high shelf around 1.7 kHz that models the head, then a 38 Hz high-pass), then the energy is averaged over 400 ms blocks (75% overlap) with a **double gate**: −70 LUFS absolute, then −10 LU under the mean of the remaining blocks. Quiet passages and silence therefore do not pull the measurement down. The gates are computed on the mean of the energies, never on a mean of LUFS values.
+- **Loudness range (LRA, EBU Tech 3342)**: the gap between the 10% and 95% percentiles of the short-term levels (3 s), after the −70 LUFS and −20 LU gates. A steady signal gives 0; two levels 10 dB apart give about 10 LU. It is the measure of the **dynamics** at the scale of a track.
+- **Sample peak (dBFS)**: not the inter-sample peak (*true peak*).
+- Calibration: a 1 kHz sine at X dBFS on both channels gives X LUFS (−23 dBFS → −23.0 LUFS, EBU Tech 3341 test case); on a single channel, 3.01 dB less.
+- **Streaming**: `LoudnessMeter` receives the bytes through `Write`, in chunks of any size (even byte by byte: the result is identical), and only keeps the energy of each 100 ms step (about 10 values per second).
+- **"Not valid" result** (`Valid` or `HasRange` false, never `-Inf` or `NaN`): silence, empty stream, less than 400 ms of audible signal, and for the range, less than 3 s.
+- All channels have the same weight: exact in mono and stereo, approximate beyond (the recommendation weights the surround channels of 5.1 and ignores the bass channel).
+- **Cross-checked with ffmpeg**: on two synthetic signals at 48 kHz, the difference with ffmpeg's `ebur128` filter is 0.007 LU on the integrated loudness and 0.001 LU on the range; on the three tracks of `testdata/` and a processed output, it is at most 0.1 LU (integrated loudness and range), up to the rounding of the display. The filter coefficients at 48 kHz are those of the recommendation's table, to within 10⁻⁹.
 
 
-## Normalisation de sonie
+## Loudness normalization
 
 ```go
 type NormalizeOptions struct {
-	TargetLUFS float64 // sonie intégrée visée, dans [-70, 0]
-	CeilingDB  float64 // plafond des crêtes d'échantillon, dans [-40, 0] (0 = pleine échelle)
-	MaxBoostDB float64 // gain maximal accordé ; <= 0 → 24
+	TargetLUFS float64 // target integrated loudness, in [-70, 0]
+	CeilingDB  float64 // sample peak ceiling, in [-40, 0] (0 = full scale)
+	MaxBoostDB float64 // maximum gain granted; <= 0 → 24
 }
 
 func NormalizeLoudness(pcm []byte, sampleRate, channels int, o NormalizeOptions) ([]byte, NormalizeResult, error)
 ```
 
-Amène la **sonie intégrée** d'un morceau à une cible, par exemple **−14 LUFS** (niveau de référence de nombreux services de streaming) ou **−23 LUFS** (diffusion EBU R128). Le signal reçoit un gain, puis le [limiteur](briques.md#limiteur) à `CeilingDB` (−1 dBFS en général) : les crêtes ne dépassent jamais le plafond. Le gain et le limiteur sont dans la même chaîne, en nombres flottants : un gain qui dépasse la pleine échelle n'est pas écrêté avant que le limiteur ne le voie.
+Brings the **integrated loudness** of a track to a target, for example **−14 LUFS** (reference level of many streaming services) or **−23 LUFS** (EBU R128 broadcast). The signal receives a gain, then the [limiter](blocks.md#limiter) at `CeilingDB` (−1 dBFS in general): the peaks never exceed the ceiling. The gain and the limiter are in the same chain, in floating point: a gain that exceeds full scale is not clipped before the limiter sees it.
 
-- **Itération** : le limiteur baisse un peu la sonie obtenue, donc le gain est corrigé et la sonie mesurée de nouveau, jusqu'à tomber à 0,1 LU de la cible (au plus 8 passes). Chaque passe repart du signal d'origine. Mesuré avec ffmpeg sur les trois morceaux de `testdata/`, à −14 et −23 LUFS : de −14,039 à −14,005 et de −23,007 à −23,005 LUFS.
-- **Baisser** n'a pas besoin du limiteur (si les crêtes restent sous le plafond) : le résultat est alors exactement le signal multiplié par un gain.
-- **Cible inatteignable** : le résultat le dit (`Reached`, `Reason`) et rend ce qui a été obtenu de plus proche, sans dépasser le plafond. Deux cas : un morceau très faible qui demanderait plus de `MaxBoostDB` de gain, et un plafond (ou des crêtes) qui empêche d'aller plus fort (le limiteur écraserait le morceau : on s'arrête quand le gain n'apporte plus de sonie).
-- `NormalizeResult` donne aussi la sonie `Before` et `After`, le gain appliqué, et si le limiteur est intervenu (`Limited`).
-- Silence, flux vide ou moins de 400 ms de signal : renvoyé tel quel, sans erreur (`Reason` explique). Une cible ou un plafond invalide (NaN, hors bornes) donne une erreur et le signal tel quel. L'entrée n'est jamais modifiée.
-- Le plafond porte sur les crêtes d'échantillon, **pas sur les crêtes inter-échantillons** (*true peak*) : visez −1 dBFS ou moins pour de la marge.
-- Travaille sur un tampon en mémoire.
+- **Iteration**: the limiter lowers the obtained loudness a little, so the gain is corrected and the loudness measured again, until it falls within 0.1 LU of the target (at most 8 passes). Each pass starts again from the original signal. Measured with ffmpeg on the three tracks of `testdata/`, at −14 and −23 LUFS: from −14.039 to −14.005 and from −23.007 to −23.005 LUFS.
+- **Lowering** does not need the limiter (if the peaks stay under the ceiling): the result is then exactly the signal multiplied by a gain.
+- **Unreachable target**: the result says so (`Reached`, `Reason`) and returns the closest that was obtained, without exceeding the ceiling. Two cases: a very weak track that would need more than `MaxBoostDB` of gain, and a ceiling (or peaks) that prevents going louder (the limiter would crush the track: we stop when the gain no longer brings loudness).
+- `NormalizeResult` also gives the `Before` and `After` loudness, the applied gain, and whether the limiter acted (`Limited`).
+- Silence, empty stream or less than 400 ms of signal: returned as is, without error (`Reason` explains). An invalid target or ceiling (NaN, out of bounds) gives an error and the signal as is. The input is never modified.
+- The ceiling applies to sample peaks, **not to inter-sample peaks** (*true peak*): aim for −1 dBFS or less for margin.
+- Works on an in-memory buffer.
 
 
-## Mesure en continu (Meter)
+## Continuous measurement (Meter)
 
-`Meter` mesure un flux au fil de l'eau **sans le modifier** : crête et niveau efficace par canal, sonie momentanée et à court terme, et spectre. Il sert à afficher un vumètre ou un analyseur, ou à surveiller un flux en exploitation (silence, écrêtage, dérive de sonie). Avec un `Meter` avant la chaîne et un autre après, l'écart entre les deux montre ce qu'elle fait : c'est ce que le [panneau de réglage](reglage.md#panneau-de-réglage--serve) affiche.
+`Meter` measures a stream as it flows **without modifying it**: peak and RMS level per channel, momentary and short-term loudness, and spectrum. It is used to display a VU meter or an analyzer, or to monitor a stream in production (silence, clipping, loudness drift). With a `Meter` before the chain and another after it, the difference between the two shows what it does: this is what the [tuning panel](tuning.md#tuning-panel--serve) displays.
 
 ```go
 func NewMeter(sampleRate, channels int) *Meter
@@ -80,32 +80,32 @@ type MeterSnapshot struct {
 
 ```go
 in, out := audioprofile.NewMeter(44100, 2), audioprofile.NewMeter(44100, 2)
-chain := audioprofile.ApplyProfile(in.Wrap(src), 44100, 2, audioprofile.Rock, 1) // Wrap rend le flux tel quel, mesuré au passage
+chain := audioprofile.ApplyProfile(in.Wrap(src), 44100, 2, audioprofile.Rock, 1) // Wrap returns the stream as is, measured in passing
 processed := out.Wrap(chain)
 
-// plus tard, depuis n'importe quel goroutine : l'instantané ne consomme rien et ne gêne pas le flux
+// later, from any goroutine: the snapshot consumes nothing and does not disturb the stream
 snap := out.Snapshot()
 ```
 
-- **Brancher** : `Wrap(src)` renvoie le flux à l'identique en le mesurant, comme un `io.TeeReader` ; `Write` reçoit les octets (c'est un `io.Writer`, pour `io.MultiWriter`). Les octets peuvent arriver par morceaux de n'importe quelle taille.
-- **Lire** : `Snapshot` se lit depuis n'importe quel goroutine, sans verrou long ni effet sur le flux, et plusieurs lecteurs (plusieurs pages ouvertes) voient les mêmes valeurs. Un instantané est indépendant des précédents.
-- **Niveaux** : en dBFS, 0 étant la pleine échelle d'un sinus. `PeakDBFS` est la crête d'**échantillon** (pas la crête inter-échantillons, *true peak*) sur les 200 dernières ms ; `RMSDBFS` le niveau efficace sur les 300 dernières ms, la fenêtre d'un vumètre. `ClipCount` compte les échantillons à la pleine échelle depuis le début : comparez deux instantanés pour voir un écrêtage récent.
-- **Sonie** : pondération K de l'UIT-R BS.1770, comme `MeasureLoudness`. `MomentaryLUFS` porte sur 400 ms, `ShortTermLUFS` sur 3 s, et chacune n'est valable (`…Valid`) qu'une fois sa fenêtre pleine. Sur un signal stable, elles donnent la sonie intégrée de `MeasureLoudness` à 0,1 LU près. La sonie intégrée (avec portes) n'y est pas : utilisez `LoudnessMeter`.
-- **Spectre** : `SpectrumDBFS` donne le niveau de 64 bandes réparties en échelle logarithmique de 20 Hz à 20 kHz (un peu moins à basse fréquence d'échantillonnage), dont `SpectrumFreqs` donne les fréquences centrales. Il est calculé sur les 4096 dernières trames, mélangées en mono, avec une fenêtre de Hann. Dans une bande, c'est la **plus forte case** de la transformée : un sinus d'amplitude A y lit `20·log10(A)` à 1,4 dB près, et un bruit y lit à plat. Les bandes plus étroites qu'une case (graves) partagent les mêmes cases.
-- **Silence** : une valeur nulle ou pas encore connue vaut `MeterFloorDB` (−120), jamais −Inf ni NaN, pour qu'un instantané s'écrive tel quel en JSON.
-- **Coût** : environ 0,6 ms pour mesurer une seconde de stéréo à 44,1 kHz (mesuré), et 90 µs par instantané, transformée de Fourier comprise, qui n'est refaite que si de nouvelles trames sont arrivées. Un flux et sa page de mesures coûtent moins d'un pour cent d'un cœur.
-- Avec des paramètres invalides (`sampleRate <= 0`, `channels < 1`), un `Meter` ignore ce qu'on lui envoie et ne renvoie que des valeurs de silence.
+- **Plugging in**: `Wrap(src)` returns the stream identically while measuring it, like an `io.TeeReader`; `Write` receives the bytes (it is an `io.Writer`, for `io.MultiWriter`). The bytes can arrive in chunks of any size.
+- **Reading**: `Snapshot` can be read from any goroutine, without a long lock or any effect on the stream, and several readers (several open pages) see the same values. A snapshot is independent of the previous ones.
+- **Levels**: in dBFS, 0 being the full scale of a sine. `PeakDBFS` is the **sample** peak (not the inter-sample peak, *true peak*) over the last 200 ms; `RMSDBFS` the RMS level over the last 300 ms, the window of a VU meter. `ClipCount` counts the full-scale samples since the start: compare two snapshots to see a recent clipping.
+- **Loudness**: ITU-R BS.1770 K-weighting, like `MeasureLoudness`. `MomentaryLUFS` covers 400 ms, `ShortTermLUFS` 3 s, and each is only valid (`…Valid`) once its window is full. On a steady signal, they give the integrated loudness of `MeasureLoudness` to within 0.1 LU. The integrated loudness (with gates) is not there: use `LoudnessMeter`.
+- **Spectrum**: `SpectrumDBFS` gives the level of 64 bands spread on a logarithmic scale from 20 Hz to 20 kHz (a little less at a low sample rate), whose center frequencies `SpectrumFreqs` gives. It is computed on the last 4096 frames, mixed to mono, with a Hann window. In a band, it is the **strongest bin** of the transform: a sine of amplitude A reads `20·log10(A)` there to within 1.4 dB, and noise reads flat. The bands narrower than a bin (low frequencies) share the same bins.
+- **Silence**: a zero or not yet known value is `MeterFloorDB` (−120), never −Inf or NaN, so that a snapshot can be written as is in JSON.
+- **Cost**: about 0.6 ms to measure one second of stereo at 44.1 kHz (measured), and 90 µs per snapshot, Fourier transform included, which is only redone if new frames have arrived. A stream and its measurements page cost less than one percent of a core.
+- With invalid parameters (`sampleRate <= 0`, `channels < 1`), a `Meter` ignores what is sent to it and only returns silence values.
 
-### Courbe de l'égaliseur
+### Equalizer curve
 
 ```go
 func BandsResponse(sampleRate int, bands []Band, freqsHz []float64) []float64
 func (s ProfileSettings) EQResponse(sampleRate int, intensity float64, freqsHz []float64) []float64
 ```
 
-`BandsResponse` donne le gain (dB) d'une suite de bandes à chacune des fréquences : la réponse de ce qu'appliquerait `Equalizer`. `EQResponse` le donne pour l'égaliseur d'un profil, **à l'intensité demandée et gain automatique compris** (celui d'`ApplyProfileSettings`) : c'est la courbe à tracer sur le spectre. Seule l'égalisation y figure, pas le compresseur, la saturation ni le multibande, qui dépendent du signal. Les fréquences invalides ou au-delà de Nyquist donnent 0 ; une intensité nulle ou NaN donne des zéros.
+`BandsResponse` gives the gain (dB) of a series of bands at each of the frequencies: the response of what `Equalizer` would apply. `EQResponse` gives it for the equalizer of a profile, **at the requested intensity and with the automatic gain included** (that of `ApplyProfileSettings`): this is the curve to draw on the spectrum. Only the equalization is in it, not the compressor, the saturation or the multiband, which depend on the signal. Invalid frequencies or ones beyond Nyquist give 0; a zero or NaN intensity gives zeros.
 
-## Comparaison A/B à sonie égale
+## A/B comparison at equal loudness
 
 ```go
 func MatchGains(original, processed []byte, sampleRate, channels int) (originalDB, processedDB float64)
@@ -114,11 +114,11 @@ func Alternate(a, b []byte, sampleRate, channels int, segmentSeconds float64) []
 func SegmentFrames(sampleRate int, segmentSeconds float64) int
 ```
 
-Comparer un son traité à l'original quand il est plus fort est trompeur : le plus fort paraît presque toujours « meilleur ». Ces trois fonctions travaillent sur des tampons en mémoire (pas sur des flux) :
+Comparing a processed sound with the original when it is louder is misleading: the louder one almost always seems "better". These functions work on in-memory buffers (not on streams):
 
-- **`MatchGains`** mesure la **sonie** des deux signaux ([LUFS intégrés](#mesure-de-sonie), qui suivent mieux ce qu'on entend que le niveau efficace : à niveau efficace égal, un signal grave paraît moins fort qu'un signal à 3 kHz) et renvoie les gains à appliquer pour les égaliser. Sur un extrait de moins de 400 ms, qui n'a pas de sonie intégrée, il retombe sur le niveau efficace. **Le plus fort est atténué, l'autre n'est jamais relevé** : aucun risque d'écrêtage. Un signal silencieux ne reçoit aucun gain.
-- **`ApplyGain`** renvoie une copie multipliée par un gain en dB, arrondie et écrêtée à 16 bits (0 dB = copie identique).
-- **`SegmentFrames`** donne la longueur d'un segment en trames : c'est ce qui permet à la commande d'annoncer les changements de source.
-- **`Alternate`** alterne `a` et `b` toutes les `segmentSeconds` secondes, en commençant par `a`. C'est un vrai A/B : les deux flux sont lus à la même position, la musique ne s'interrompt pas, seule la source change. Chaque changement est un **fondu enchaîné linéaire de 15 ms** (à gain constant : `a` et `b` étant la même musique, un fondu à puissance constante ajouterait 3 dB). Deux flux identiques ressortent identiques, bit à bit. La sortie a la longueur du plus court des deux.
+- **`MatchGains`** measures the **loudness** of the two signals ([integrated LUFS](#loudness-measurement), which follow what we hear better than the RMS level: at equal RMS level, a low-pitched signal seems less loud than a 3 kHz signal) and returns the gains to apply to equalize them. On an excerpt of less than 400 ms, which has no integrated loudness, it falls back on the RMS level. **The louder one is attenuated, the other is never raised**: no risk of clipping. A silent signal receives no gain.
+- **`ApplyGain`** returns a copy multiplied by a gain in dB, rounded and clipped to 16 bits (0 dB = identical copy).
+- **`SegmentFrames`** gives the length of a segment in frames: this is what lets the command announce the source changes.
+- **`Alternate`** alternates `a` and `b` every `segmentSeconds` seconds, starting with `a`. It is a true A/B: both streams are read at the same position, the music does not break off, only the source changes. Each change is a **15 ms linear crossfade** (constant gain: `a` and `b` being the same music, a constant-power crossfade would add 3 dB). Two identical streams come out identical, bit for bit. The output has the length of the shorter of the two.
 
-La commande les assemble avec l'option `-ab` ([voir la commande](cli.md#comparer-à-loreille--ab)).
+The command assembles them with the `-ab` option ([see the command](cli.md#comparing-by-ear--ab)).

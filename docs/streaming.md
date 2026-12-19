@@ -1,73 +1,73 @@
-# Dans un programme de streaming
+# In a streaming program
 
-[← Retour au README](../README.md)
+[← Back to the README](../README.md)
 
-audioprofile est faite pour être **importée** : le traitement est une suite de fonctions `io.Reader → io.Reader`, sans état global ni goroutine cachée. La commande `audioprofile` n'est qu'un outil de test posé dessus, et l'outillage de réglage (fichier YAML, rechargement à chaud, panneau web) est fourni en paquets séparés pour que votre programme puisse l'embarquer en développement et s'en passer en production.
+audioprofile is made to be **imported**: the processing is a series of `io.Reader → io.Reader` functions, with no global state or hidden goroutine. The `audioprofile` command is only a test tool built on top of it, and the tuning tooling (YAML file, hot reload, web panel) is provided as separate packages so that your program can embed it in development and do without it in production.
 
-## Les paquets
+## The packages
 
 ```
-.                  paquet audioprofile : les traitements (égaliseur, dynamique, effets, ampli, profils), le
-                   Switcher (changement de chaîne à chaud) et la mesure de sonie. Aucune dépendance externe.
-fx/                registre des effets par nom : fx.Parse("delay:time=300"), paramètres, bornes, validation
-config/            fichier de réglages YAML : charger, valider, fusionner avec les valeurs par défaut, écrire
-panel/             panneau de réglage web : serveur HTTP, page embarquée, types et schéma des curseurs
-live/              assemblage pour régler en direct : Pipeline (la chaîne demandée), Watch (rechargement du
-                   fichier), Tuner (panneau branché sur un Switcher)
-cmd/audioprofile/  la commande de test : options, comparaison A/B, mesure de sonie, -serve, -watch
+.                  package audioprofile: the processing (equalizer, dynamics, effects, amp, profiles), the
+                   Switcher (hot chain change) and the loudness measurement. No external dependency.
+fx/                registry of effects by name: fx.Parse("delay:time=300"), parameters, bounds, validation
+config/            YAML settings file: load, validate, merge with the default values, write
+panel/             web tuning panel: HTTP server, embedded page, types and schema of the sliders
+live/              assembly for live tuning: Pipeline (the requested chain), Watch (file reload),
+                   Tuner (panel plugged on a Switcher)
+cmd/audioprofile/  the test command: options, A/B comparison, loudness measurement, -serve, -watch
 ```
 
-Les dépendances vont dans un seul sens : `cmd` → `live` → (`panel`, `config`, `fx`) → `audioprofile`.
+The dependencies go in one direction only: `cmd` → `live` → (`panel`, `config`, `fx`) → `audioprofile`.
 
-- `panel` ne connaît que la bibliothèque : il ne sait pas ce que veut dire un réglage. C'est `live.Tuner` (qui implémente `panel.Backend`) qui vérifie les états reçus de la page et change la chaîne.
-- `config` et `fx` ne dépendent que de la bibliothèque (`config` utilise `fx` pour les valeurs par défaut des effets).
-- La seule dépendance externe est `gopkg.in/yaml.v3`, tirée par `config` (donc par `live` et `cmd`) : importer `audioprofile`, `fx` ou `panel` n'ajoute rien à votre binaire.
+- `panel` only knows the library: it does not know what a setting means. It is `live.Tuner` (which implements `panel.Backend`) that checks the states received from the page and changes the chain.
+- `config` and `fx` only depend on the library (`config` uses `fx` for the default values of the effects).
+- The only external dependency is `gopkg.in/yaml.v3`, pulled in by `config` (so by `live` and `cmd`): importing `audioprofile`, `fx` or `panel` adds nothing to your binary.
 
-## Brancher le traitement
+## Plugging in the processing
 
-Le flux traité est un `io.Reader` : on lit `sw`, on écrit où l'on veut. Le panneau règle la chaîne pendant que le flux coule.
+The processed stream is an `io.Reader`: you read `sw`, you write wherever you want. The panel tunes the chain while the stream flows.
 
 ```go
-cfg, _ := config.Load("reglages.yaml") // "" ou nil : les valeurs par défaut
+cfg, _ := config.Load("settings.yaml") // "" or nil: the default values
 pl := live.Pipeline{Profile: "rock", Intensity: 1, Rate: 44100, Channels: 2, FX: []string{"delay:time=300"}}
 build, _ := pl.Build(cfg)
 
-sw := audioprofile.NewSwitcher(src, pl.Rate, pl.Channels, build) // le flux traité : lire sw
+sw := audioprofile.NewSwitcher(src, pl.Rate, pl.Channels, build) // the processed stream: read sw
 tuner, _ := live.NewTuner(cfg, pl, sw)
-url, stop, _ := panel.Serve("127.0.0.1:8080", tuner) // le panneau, à garder en développement
+url, stop, _ := panel.Serve("127.0.0.1:8080", tuner) // the panel, to keep in development
 defer stop()
-// ou : stop, _ := live.Watch("reglages.yaml", sw, pl, live.WatchOptions{Logf: log.Printf})
+// or: stop, _ := live.Watch("settings.yaml", sw, pl, live.WatchOptions{Logf: log.Printf})
 ```
 
-- `live.Pipeline` décrit la chaîne (un profil **ou** un ampli, puis des effets au format de `fx.Parse`, puis un plafond de sortie facultatif, `Ceiling`). `Build(cfg)` la vérifie et renvoie la fonction que `NewSwitcher` et `Swap` attendent.
-- `live.Watch` recharge le fichier quand il change ; `panel.Serve` ouvre le panneau. Les deux passent par `Switcher.Swap`. Ils sont exclusifs dans la commande (le panneau et le fichier se corrigeraient mutuellement), pas dans la bibliothèque : à vous de décider.
-- Le serveur du panneau n'a pas de mot de passe. Ne l'écoutez que sur une adresse de bouclage (`127.0.0.1`) ; voir [Régler en direct](reglage.md#panneau-de-réglage--serve) pour ce qu'il refuse.
+- `live.Pipeline` describes the chain (a profile **or** an amp, then effects in the format of `fx.Parse`, then an optional output ceiling, `Ceiling`). `Build(cfg)` checks it and returns the function that `NewSwitcher` and `Swap` expect.
+- `live.Watch` reloads the file when it changes; `panel.Serve` opens the panel. Both go through `Switcher.Swap`. They are mutually exclusive in the command (the panel and the file would correct each other), not in the library: it is up to you to decide.
+- The panel server has no password. Only listen on a loopback address (`127.0.0.1`); see [Tuning live](tuning.md#tuning-panel--serve) for what it refuses.
 
-## Dans une webradio (Go → Icecast)
+## In a web radio (Go → Icecast)
 
-Si votre programme décode déjà des fichiers et ré-encode vers Icecast, l'étage de traitement s'insère **entre le décodeur et l'encodeur**, là où le son est du PCM :
+If your program already decodes files and re-encodes to Icecast, the processing stage slots in **between the decoder and the encoder**, where the sound is PCM:
 
 ```
-planning ──▶ décodage ──▶ [ Switcher : profil + effets ] ──▶ encodage ──▶ Icecast
+schedule ──▶ decoding ──▶ [ Switcher: profile + effects ] ──▶ encoding ──▶ Icecast
                                      ▲
-              au début de chaque morceau : Swap vers le profil de l'émission
+              at the start of each track: Swap to the show's profile
 ```
 
-- **Un seul flux continu** : fournissez au `Switcher` un lecteur unique qui enchaîne les morceaux décodés, pas un lecteur par fichier. L'AGC, le compresseur et le limiteur gardent ainsi leur état d'un morceau à l'autre, et rien n'est vidé à chaque fin de fichier.
-- **Un profil par émission** : au changement de morceau ou d'émission, `Switcher.Swap` (avec `live.Pipeline.Build`) change de chaîne sans clic ; un profil identique ne coûte rien.
-- **Un format fixe** : la bibliothèque ne rééchantillonne pas. Des fichiers de même fréquence d'échantillonnage et de même nombre de canaux, décodés en s16le, sont ce qu'il faut.
-- **La cadence** : le flux doit partir au rythme du temps réel (un décodeur lit bien plus vite que la musique ne passe). L'exemple le fait avant le traitement.
+- **A single continuous stream**: give the `Switcher` a single reader that chains the decoded tracks, not one reader per file. The AGC, the compressor and the limiter thus keep their state from one track to the next, and nothing is flushed at each end of file.
+- **A profile per show**: at a track or show change, `Switcher.Swap` (with `live.Pipeline.Build`) changes the chain without a click; an identical profile costs nothing.
+- **A fixed format**: the library does not resample. Files with the same sample rate and the same number of channels, decoded as s16le, are what you need.
+- **The pacing**: the stream must go out at real-time pace (a decoder reads much faster than the music plays). The example does this before the processing.
 
-Un exemple complet, testé, avec ffmpeg, un vrai protocole Icecast et l'annonce des titres : [examples/webradio](../examples/webradio/README.md).
+A complete, tested example, with ffmpeg, a real Icecast protocol and title announcements: [examples/webradio](../examples/webradio/README.md).
 
-## Voir ce que fait la chaîne : les mesures
+## Seeing what the chain does: the measurements
 
-Le panneau affiche des vumètres, la sonie et le spectre, avant et après le traitement. Il suffit de deux `Meter` autour de la chaîne : un sur la source, un sur le flux traité.
+The panel displays VU meters, the loudness and the spectrum, before and after the processing. Two `Meter`s around the chain are enough: one on the source, one on the processed stream.
 
 ```
-source ──▶ [Meter entrée] ──▶ Switcher (chaîne) ──▶ [Meter sortie] ──▶ encodeur
+source ──▶ [input Meter] ──▶ Switcher (chain) ──▶ [output Meter] ──▶ encoder
                 │                                          │
-                └──── Tuner.SetMeters ─────────────────────┘ ──▶ panneau (page de mesures)
+                └──── Tuner.SetMeters ─────────────────────┘ ──▶ panel (measurements page)
 ```
 
 ```go
@@ -76,37 +76,37 @@ build, _ := pl.Build(nil)
 
 in, out := audioprofile.NewMeter(44100, 2), audioprofile.NewMeter(44100, 2)
 sw := audioprofile.NewSwitcher(in.Wrap(src), 44100, 2, build)
-processed := out.Wrap(sw) // c'est ce flux-là qu'on lit et qu'on envoie à l'encodeur
+processed := out.Wrap(sw) // this is the stream you read and send to the encoder
 
 tuner, _ := live.NewTuner(nil, pl, sw)
-tuner.SetMeters(in, out) // avant panel.Serve
+tuner.SetMeters(in, out) // before panel.Serve
 ```
 
-Les mêmes `Meter` servent à la **surveillance en exploitation**, sans page : lire `Snapshot` de temps en temps pour détecter un silence (`PeakDBFS` au plancher depuis trop longtemps), un écrêtage (`ClipCount` qui augmente) ou une dérive de sonie (`ShortTermLUFS`). Un `Meter` coûte moins d'un pour cent d'un cœur par flux et n'interrompt jamais le flux.
+The same `Meter`s serve for **monitoring in production**, without a page: read `Snapshot` from time to time to detect silence (`PeakDBFS` at the floor for too long), clipping (`ClipCount` increasing) or loudness drift (`ShortTermLUFS`). A `Meter` costs less than one percent of a core per stream and never interrupts the stream.
 
-## Garder le niveau des fichiers
+## Keeping the level of the files
 
-Si vos fichiers sont normalisés à un niveau connu (réglage propre à chaque station), passez-le à la chaîne : `live.Pipeline{Level: -15, …}`, ou `ApplyProfileAtLevel`. Il est conservé d'un profil à l'autre. Voir [Garder le niveau de la source](profils.md#garder-le-niveau-de-la-source).
+If your files are normalized to a known level (a setting specific to each station), pass it to the chain: `live.Pipeline{Level: -15, …}`, or `ApplyProfileAtLevel`. It is preserved from one profile to the next. See [Keeping the source level](profiles.md#keeping-the-source-level).
 
-## Le Switcher
+## The Switcher
 
-`NewSwitcher(src, rate, channels, build)` renvoie un flux dont la chaîne se remplace à chaud avec `Swap(build)`.
+`NewSwitcher(src, rate, channels, build)` returns a stream whose chain is replaced hot with `Swap(build)`.
 
-- **Sans clic** : la nouvelle chaîne est d'abord mise en régime sur les 2 dernières secondes déjà traitées (filtres, enveloppes des compresseurs, AGC, lignes à retard) ; sa sortie est jetée. Puis un fondu enchaîné de 30 ms fait passer de l'ancienne sortie à la nouvelle, sur le même instant du signal.
-- **Aucune latence ajoutée**, et le flux garde exactement la longueur de la source.
-- **Coût** : un changement rejoue 2 s de signal, soit 25 à 55 ms de calcul (profils `rock` et `radio-hits`, mesuré). Ne le déclenchez pas à chaque image : le panneau limite ses envois à un toutes les 140 ms environ.
-- **Concurrence** : `Read` doit être appelé par un seul goroutine à la fois ; `Swap` peut l'être depuis n'importe quel autre. Un changement demandé pendant un fondu attend sa fin ; deux changements demandés avant qu'il soit pris en compte : seul le dernier compte.
-- **Limite** : une queue de plus de 2 s (réverb très longue, écho à forte rétroaction) repart de ce que l'historique permet de reconstruire.
+- **No click**: the new chain is first warmed up on the last 2 seconds already processed (filters, compressor envelopes, AGC, delay lines); its output is discarded. Then a 30 ms crossfade goes from the old output to the new one, on the same instant of the signal.
+- **No latency added**, and the stream keeps exactly the length of the source.
+- **Cost**: a change replays 2 s of signal, i.e. 25 to 55 ms of computation (`rock` and `radio-hits` profiles, measured). Do not trigger it at every frame: the panel limits its sends to about one every 140 ms.
+- **Concurrency**: `Read` must be called by a single goroutine at a time; `Swap` can be called from any other. A change requested during a crossfade waits for its end; two changes requested before one is taken into account: only the last counts.
+- **Limit**: a tail longer than 2 s (very long reverb, echo with strong feedback) restarts from what the history allows to rebuild.
 
-## En production
+## In production
 
-Le panneau, `Watch` et `config` ne servent qu'à régler et déboguer. Une fois les réglages trouvés :
+The panel, `Watch` and `config` are only for tuning and debugging. Once the settings are found:
 
-- gardez une chaîne fixe : `audioprofile.ApplyProfile(src, rate, channels, audioprofile.Rock, 1)`, ou les briques assemblées à la main (voir [Les briques](briques.md)), ou des réglages de profil gardés en Go (`Profile.Settings()` puis `ApplyProfileSettings`) ;
-- l'export du panneau (« Exporter ») donne le YAML du profil réglé et la ligne de commande équivalente ;
-- `fx.Parse` reste utile en production pour construire une chaîne d'effets depuis un texte ou une configuration de votre application ;
-- avant un encodage mp3, gardez de la marge : `live.Pipeline{Ceiling: -3, …}` plafonne toute la chaîne ; le −1 dBFS des profils `radio-*` ne suffit pas à moins de 320 kbit/s ([Crêtes après encodage mp3](cretes-mp3.md)).
+- keep a fixed chain: `audioprofile.ApplyProfile(src, rate, channels, audioprofile.Rock, 1)`, or the blocks assembled by hand (see [The blocks](blocks.md)), or profile settings kept in Go (`Profile.Settings()` then `ApplyProfileSettings`);
+- the panel's export ("Export") gives the YAML of the tuned profile and the equivalent command line;
+- `fx.Parse` remains useful in production to build an effects chain from a text or a configuration of your application;
+- before an mp3 encoding, keep some margin: `live.Pipeline{Ceiling: -3, …}` caps the whole chain; the −1 dBFS of the `radio-*` profiles is not enough below 320 kbit/s ([Peaks after mp3 encoding](mp3-peaks.md)).
 
-## Brancher un autre moteur sur le panneau
+## Plugging another engine into the panel
 
-`panel.Serve` et `panel.Handler` prennent un `panel.Backend` : cinq méthodes (`Schema`, `State`, `Apply`, `Preset`, `Export`). `live.Tuner` en est une implémentation pour les chaînes de ce dépôt ; si votre programme a sa propre notion de chaîne, implémentez l'interface et gardez la page, le serveur et leurs protections.
+`panel.Serve` and `panel.Handler` take a `panel.Backend`: five methods (`Schema`, `State`, `Apply`, `Preset`, `Export`). `live.Tuner` is an implementation of it for the chains of this repository; if your program has its own notion of a chain, implement the interface and keep the page, the server and their protections.

@@ -1,62 +1,62 @@
-# Régler en direct : fichier, rechargement à chaud, panneau
+# Tuning live: file, hot reload, panel
 
-[← Retour au README](../README.md)
+[← Back to the README](../README.md)
 
-## Fichier de réglages (`-config`)
+## Settings file (`-config`)
 
-`-config reglages.yaml` change les réglages des profils, des préréglages d'ampli et les valeurs par défaut des effets, sans toucher au code. **Tout ce que le fichier ne précise pas garde sa valeur codée en dur** : un fichier vide ne change rien. Sans `-config`, rien n'est lu.
+`-config settings.yaml` changes the settings of the profiles, the amp presets and the default values of the effects, without touching the code. **Everything the file does not specify keeps its hard-coded value**: an empty file changes nothing. Without `-config`, nothing is read.
 
 ```sh
-./audioprofile -dump-config > reglages.yaml   # tous les réglages actuels, prêts à être édités
-# (garder seulement ce qu'on change, ou tout garder)
-ffmpeg -loglevel error -i musique.mp3 -f s16le -ar 44100 -ac 2 - \
-  | ./audioprofile -config reglages.yaml -profile rock \
+./audioprofile -dump-config > settings.yaml   # all current settings, ready to edit
+# (keep only what you change, or keep everything)
+ffmpeg -loglevel error -i music.mp3 -f s16le -ar 44100 -ac 2 - \
+  | ./audioprofile -config settings.yaml -profile rock \
   | ffplay -f s16le -ar 44100 -ac 2 -nodisp -
 ```
 
 ```yaml
 profiles:
-  rock:                          # un profil prédéfini : seules les clés écrites changent
+  rock:                          # a preset profile: only the keys written change
     compression: {ratio: 4}
     saturation: {drive: 8}
-  jazz-sombre:                   # un nom nouveau : un profil de plus, utilisable avec -profile
-    base: jazz                   # (facultatif) part d'un profil prédéfini
+  dark-jazz:                     # a new name: one more profile, usable with -profile
+    base: jazz                   # (optional) starts from a preset profile
     bands:
       - {type: highshelf, freq: 8000, gain: -3}
 amps:
   crunch: {drive: 11}
 fx:
-  delay: {time: 350, pingpong: true}   # défauts de -fx delay ; la ligne de commande l'emporte
+  delay: {time: 350, pingpong: true}   # defaults of -fx delay; the command line wins
 ```
 
-- **Fusion** : les champs d'une section (`compression`, `saturation`, `limiter`…) se fusionnent avec les valeurs du profil ; les bandes de `multiband` se fusionnent bande par bande, de la plus grave à la plus aiguë (une liste plus courte que le profil ne change que les premières bandes : les suivantes gardent leur valeur de départ, et `{}` laisse une bande inchangée) ; la liste `bands` de l'égaliseur est **remplacée en bloc**. `enabled: false` supprime un étage (`compression`, `saturation`, `multiband`, `limiter`), `width: 0` supprime l'élargissement. Un étage que le profil n'a pas démarre de valeurs neutres (compresseur : −20 dBFS, 2:1, 10 ms, 100 ms, genou 6 dB ; limiteur : −1 dBFS, 5 ms, 100 ms).
-- **Validation** : les clés inconnues, les types de bande inconnus et les valeurs hors bornes (gain, fréquence au-delà de Nyquist, ratio, plafond…) sont refusés avec un message, pour tous les profils du fichier même s'ils ne servent pas.
-- **Amplis** : `-cabinet` active le baffle même si le fichier le désactive ; sans `-cabinet`, c'est le fichier qui décide.
-- `-list` et `-list-amps` montrent aussi les noms définis par le fichier. L'exemple complet et commenté est [audioprofile.example.yaml](../audioprofile.example.yaml).
+- **Merging**: the fields of a section (`compression`, `saturation`, `limiter`…) are merged with the values of the profile; the bands of `multiband` are merged band by band, from the lowest to the highest (a list shorter than the profile only changes the first bands: the following ones keep their starting value, and `{}` leaves a band unchanged); the `bands` list of the equalizer is **replaced as a whole**. `enabled: false` removes a stage (`compression`, `saturation`, `multiband`, `limiter`), `width: 0` removes the widening. A stage that the profile does not have starts from neutral values (compressor: −20 dBFS, 2:1, 10 ms, 100 ms, 6 dB knee; limiter: −1 dBFS, 5 ms, 100 ms).
+- **Validation**: unknown keys, unknown band types and out-of-bounds values (gain, frequency beyond Nyquist, ratio, ceiling…) are refused with a message, for all the profiles of the file even if they are not used.
+- **Amps**: `-cabinet` enables the cabinet even if the file disables it; without `-cabinet`, the file decides.
+- `-list` and `-list-amps` also show the names defined by the file. The complete, commented example is [audioprofile.example.yaml](../audioprofile.example.yaml).
 
-### Rechargement à chaud (`-watch`)
+### Hot reload (`-watch`)
 
-Avec `-watch`, le fichier est surveillé : quand on l'enregistre, les nouveaux réglages s'appliquent **en cours de lecture**, sans relancer ni clic. On règle ainsi à l'oreille : éditer, enregistrer, écouter.
+With `-watch`, the file is watched: when it is saved, the new settings apply **during playback**, without restarting or clicking. This is how to tune by ear: edit, save, listen.
 
 ```sh
-ffmpeg -loglevel error -i musique.mp3 -f s16le -ar 44100 -ac 2 - \
-  | ./audioprofile -config reglages.yaml -watch -profile rock \
+ffmpeg -loglevel error -i music.mp3 -f s16le -ar 44100 -ac 2 - \
+  | ./audioprofile -config settings.yaml -watch -profile rock \
   | ffplay -f s16le -ar 44100 -ac 2 -nodisp -
-# autre terminal : éditer reglages.yaml, enregistrer → « -config reglages.yaml : rechargé » sur la sortie d'erreur
+# other terminal: edit settings.yaml, save → "-config settings.yaml: reloaded" on the error output
 ```
 
-- **Sans clic** : la nouvelle chaîne est d'abord mise en régime sur les 2 dernières secondes déjà traitées (filtres, enveloppes des compresseurs, AGC, lignes à retard), puis un fondu de 30 ms fait passer de l'ancienne à la nouvelle sortie, sur le même instant du signal. Le flux garde la longueur de la source et aucune latence n'est ajoutée. Chaque changement coûte, une fois, de 25 à 55 ms de calcul (profil `rock` et `radio-hits`, mesuré).
-- **Ce qui est rechargé** : les profils, amplis et valeurs par défaut de `-fx` du fichier. Le profil ou l'ampli choisi, `-intensity` et la liste des `-fx` restent ceux de la ligne de commande.
-- **Fichier invalide** (YAML cassé, valeur hors bornes, profil disparu) : l'erreur est signalée sur la sortie d'erreur et **les réglages précédents restent**. Corriger le fichier suffit. L'enregistrement en deux temps de certains éditeurs (fichier vidé puis rempli) est toléré : on attend que le fichier soit stable pendant 250 ms.
-- **Délai d'écoute** : la sortie est écrite par paquets de 8 Ko (46 ms), mais ffplay lit environ 1 s d'avance et le tube en garde un peu : le réglage s'entend avec ce retard (voir `-ab-delay` pour le même sujet).
-- **Limites** : une queue de plus de 2 s (réverb très longue, écho à forte rétroaction) repart de ce que l'historique permet de reconstruire. `-watch` est incompatible avec `-ab` et `-target-lufs`, qui lisent tout le flux avant de sortir.
+- **No click**: the new chain is first warmed up on the last 2 seconds already processed (filters, compressor envelopes, AGC, delay lines), then a 30 ms crossfade goes from the old to the new output, on the same instant of the signal. The stream keeps the length of the source and no latency is added. Each change costs, once, 25 to 55 ms of computation (`rock` and `radio-hits` profiles, measured).
+- **What is reloaded**: the profiles, amps and `-fx` default values of the file. The chosen profile or amp, `-intensity` and the list of `-fx` stay those of the command line.
+- **Invalid file** (broken YAML, out-of-bounds value, missing profile): the error is reported on the error output and **the previous settings stay**. Fixing the file is enough. The two-step saving of some editors (file emptied then filled) is tolerated: we wait for the file to be stable for 250 ms.
+- **Listening delay**: the output is written in packets of 8 KB (46 ms), but ffplay reads about 1 s ahead and the pipe holds a little: the setting is heard with this delay (see `-ab-delay` for the same topic).
+- **Limits**: a tail longer than 2 s (very long reverb, echo with strong feedback) restarts from what the history allows to rebuild. `-watch` is incompatible with `-ab` and `-target-lufs`, which read the whole stream before outputting.
 
-Côté bibliothèque, `Profile.Settings()` renvoie les réglages complets d'un profil (une copie à modifier librement) et `ApplyProfileSettings` les applique : `ApplyProfile(src, …, p, i)` équivaut à `ApplyProfileSettings(src, …, p.Settings(), i)`. `NewSwitcher(src, rate, channels, build)` renvoie un flux dont la chaîne se remplace à chaud avec `Swap(build)` (sûr depuis un autre goroutine) : c'est ce que fait `-watch`, et ce que brancherait un panneau de réglage.
+On the library side, `Profile.Settings()` returns the complete settings of a profile (a copy to modify freely) and `ApplyProfileSettings` applies them: `ApplyProfile(src, …, p, i)` is equivalent to `ApplyProfileSettings(src, …, p.Settings(), i)`. `NewSwitcher(src, rate, channels, build)` returns a stream whose chain is replaced hot with `Swap(build)` (safe from another goroutine): this is what `-watch` does, and what a tuning panel would plug into.
 
 
-### Niveau de la source (`level_offset`)
+### Source level (`level_offset`)
 
-Avec un niveau de source (`-level`, [Garder le niveau de la source](profils.md#garder-le-niveau-de-la-source)), chaque profil retire en sortie ce qu'il ajoute à la sonie. Cet écart se règle par profil, de −24 à 24 LU :
+With a source level (`-level`, [Keeping the source level](profiles.md#keeping-the-source-level)), each profile removes at the output what it adds to the loudness. This offset is set per profile, from −24 to 24 LU:
 
 ```yaml
 profiles:
@@ -64,42 +64,42 @@ profiles:
     level_offset: 4.8
 ```
 
-Un profil nouveau reprend celui de sa `base`, ou 0 sans base. Dans le panneau, l'en-tête choisit le « Niveau source » et la rubrique « Niveau » règle l'écart compensé ; la colonne « Écart » des mesures dit s'il est juste (visez 0).
+A new profile takes that of its `base`, or 0 without a base. In the panel, the header chooses the "Source level" and the "Level" section sets the compensated offset; the "Offset" column of the measurements says whether it is right (aim for 0).
 
-## Panneau de réglage (`-serve`)
+## Tuning panel (`-serve`)
 
-`-serve 127.0.0.1:8080` ouvre un petit serveur local et une page de curseurs : on règle le profil, l'ampli et les effets **en écoutant**, sans éditer de fichier. Chaque changement s'applique en cours de lecture, sans clic (même mécanisme que `-watch`).
+`-serve 127.0.0.1:8080` opens a small local server and a page of sliders: you tune the profile, the amp and the effects **while listening**, without editing a file. Each change applies during playback, without a click (same mechanism as `-watch`).
 
-![Le panneau de réglage sur le profil radio-hits : vumètres, sonie et spectre avant / après avec la courbe de l'égaliseur, puis les curseurs du profil](audioprofile-web.png)
+![The tuning panel on the radio-hits profile: VU meters, loudness and before / after spectrum with the equalizer curve, then the profile sliders](audioprofile-web.png)
 
 ```sh
-# boucler un morceau pour régler tranquillement
-ffmpeg -loglevel error -stream_loop -1 -i musique.mp3 -f s16le -ar 44100 -ac 2 - \
+# loop a track to tune at leisure
+ffmpeg -loglevel error -stream_loop -1 -i music.mp3 -f s16le -ar 44100 -ac 2 - \
   | ./audioprofile -serve 127.0.0.1:8080 -profile rock \
   | ffplay -f s16le -ar 44100 -ac 2 -nodisp -
-# audioprofile écrit « panneau de réglage : http://127.0.0.1:8080/ » : ouvrir cette adresse
+# audioprofile writes "tuning panel: http://127.0.0.1:8080/": open this address
 ```
 
-- **Ce qu'on règle** : le profil (bandes d'égalisation à ajouter, retirer ou changer de type, compresseur, limiteur, saturation, largeur stéréo, compression multibande) ou l'ampli (drive, étages, biais, timbre, baffle), l'intensité, et la chaîne d'effets (ajout, retrait, ordre, activation et paramètres de chacun). On peut changer de profil ou d'ampli dans la page ; un étage absent d'un profil s'active par sa case.
-- **Mesures** : en haut de la page, ce que fait la chaîne, vu **avant et après** le traitement et mis à jour une vingtaine de fois par seconde :
-  - des **vumètres** par canal (niveau efficace, crête avec son maintien, voyant d'écrêtage) ;
-  - la **sonie** momentanée (400 ms) et à court terme (3 s) en LUFS, et leur écart sortie − entrée en LU ;
-  - le **spectre** en 64 bandes (20 Hz à 20 kHz, échelle logarithmique), l'entrée en gris et la sortie en couleur, avec par-dessus, sur son propre axe (± 24 dB), la **courbe de l'égaliseur** en vigueur : on voit l'effet d'un réglage de bande pendant qu'on le fait. La case « courbe de l'égaliseur » la masque ; elle n'existe que pour un profil (pas pour un ampli ni l'original).
+- **What you tune**: the profile (equalization bands to add, remove or change type, compressor, limiter, saturation, stereo width, multiband compression) or the amp (drive, stages, bias, tone, cabinet), the intensity, and the effects chain (adding, removing, order, enabling and parameters of each). You can change profile or amp in the page; a stage absent from a profile is enabled by its checkbox.
+- **Measurements**: at the top of the page, what the chain does, seen **before and after** the processing and updated about twenty times per second:
+  - **VU meters** per channel (RMS level, peak with its hold, clipping indicator);
+  - the momentary (400 ms) and short-term (3 s) **loudness** in LUFS, and their output − input difference in LU;
+  - the **spectrum** in 64 bands (20 Hz to 20 kHz, logarithmic scale), the input in gray and the output in color, with, on top of it, on its own axis (± 24 dB), the **equalizer curve** in force: you see the effect of a band setting while you make it. The "equalizer curve" checkbox hides it; it only exists for a profile (not for an amp or the original).
 
-  Avec `-serve`, les mesures sont branchées automatiquement. Dans un programme à vous, créez deux `Meter` (voir [Mesure en continu](mesure.md#mesure-en-continu-meter)), enveloppez la source avec le premier et le flux traité avec le second, puis `Tuner.SetMeters(in, out)` avant de servir : la page reçoit les images par un flux d'événements (`GET /api/meters`, Server-Sent Events) et masque la section si le `Backend` ne mesure pas. La crête est une crête d'échantillon, pas une crête inter-échantillons.
-- **Comparer** : la case « Original (A/B) » coupe tout le traitement sans toucher aux réglages. Elle n'égalise pas les niveaux elle-même, et le plus fort paraît souvent meilleur. Avec un profil, réglez d'abord « Niveau source » sur la sonie de vos fichiers (la page le rappelle tant qu'il est « inconnu ») : la sortie revient alors près de ce niveau. Mesuré avec `radio-hits` sur huit morceaux, sortie comparée à l'original :
+  With `-serve`, the measurements are plugged in automatically. In your own program, create two `Meter`s (see [Continuous measurement](measurement.md#continuous-measurement-meter)), wrap the source with the first and the processed stream with the second, then `Tuner.SetMeters(in, out)` before serving: the page receives the frames through an event stream (`GET /api/meters`, Server-Sent Events) and hides the section if the `Backend` does not measure. The peak is a sample peak, not an inter-sample peak.
+- **Comparing**: the "Original (A/B)" checkbox switches off all the processing without touching the settings. It does not equalize the levels itself, and the louder one often seems better. With a profile, first set "Source level" to the loudness of your files (the page reminds you while it is "unknown"): the output then comes back close to that level. Measured with `radio-hits` on eight tracks, output compared with the original:
 
-  | « Niveau source » | Écart |
-  |-------------------|-------|
-  | inconnu, morceaux non normalisés | de −2,9 à +5,5 LU |
-  | −15, morceaux normalisés à −15 | de −1,0 à +1,2 LU |
-  | −11, morceaux normalisés à −11 | de −1,5 à +0,5 LU |
+  | "Source level" | Offset |
+  |----------------|--------|
+  | unknown, non-normalized tracks | from −2.9 to +5.5 LU |
+  | −15, tracks normalized to −15 | from −1.0 to +1.2 LU |
+  | −11, tracks normalized to −11 | from −1.5 to +0.5 LU |
 
-  L'écart restant se lit dans la colonne « Écart » des mesures. Avec un plafond de sortie (`-ceiling`), la version traitée peut perdre encore un peu de niveau, l'original non. La commande a aussi [`-ab`](cli.md), qui égalise les sonies mais alterne seule et lit tout le morceau avant de jouer.
-- **Garder un réglage** : « Exporter » donne le YAML du profil ou de l'ampli (à coller dans le fichier de `-config`) et la ligne de commande équivalente, effets compris.
-- **Départ** : l'état de départ est celui de la ligne de commande, `-config` compris. Sans `-profile` ni `-amp`, on part sans traitement et on choisit dans la page.
-- **Réglages refusés** : une valeur hors bornes (ou deux paramètres incompatibles, comme `depth` plus grand que `delay` d'un chorus) s'affiche en rouge et ne change rien à ce qu'on entend.
-- **Curseurs** : fréquences et durées à échelle logarithmique. Une valeur tapée hors du curseur élargit le curseur ; seul le serveur juge. Les envois sont limités à un toutes les 140 ms environ, car chaque changement rejoue 2 s de signal (voir `-watch`).
-- **Sécurité** : le serveur n'a pas de mot de passe. Il est fait pour une adresse de bouclage (`127.0.0.1`) : il refuse alors les requêtes dont l'hôte n'est pas `localhost`, `127.0.0.1` ou `::1` (rebond DNS) ou dont l'origine est étrangère, et n'accepte les modifications qu'en JSON. Il ne peut que régler le son de ce processus, il n'écrit aucun fichier. Ne l'exposez pas sur un réseau.
-- Un plafond de sortie (`-ceiling`, `Pipeline.Ceiling`) ne se règle pas dans la page : celui du départ reste en place quel que soit le réglage, et l'export le rappelle. Le curseur « Plafond » du limiteur d'un profil n'a donc pas d'effet au-dessus. L'original (A/B) n'est pas plafonné.
-- `-serve` est incompatible avec `-watch` (le panneau et le fichier se corrigeraient mutuellement), `-ab` et `-target-lufs`. `-serve 127.0.0.1:0` choisit un port libre.
+  The remaining offset is read in the "Offset" column of the measurements. With an output ceiling (`-ceiling`), the processed version can lose a little more level, the original not. The command also has [`-ab`](cli.md), which equalizes the loudness but alternates by itself and reads the whole track before playing.
+- **Keeping a setting**: "Export" gives the YAML of the profile or the amp (to paste into the `-config` file) and the equivalent command line, effects included.
+- **Start**: the starting state is that of the command line, `-config` included. Without `-profile` or `-amp`, you start without processing and choose in the page.
+- **Refused settings**: an out-of-bounds value (or two incompatible parameters, such as `depth` larger than `delay` of a chorus) is shown in red and changes nothing of what you hear.
+- **Sliders**: frequencies and durations on a logarithmic scale. A value typed outside the slider widens the slider; only the server judges. Sends are limited to about one every 140 ms, because each change replays 2 s of signal (see `-watch`).
+- **Security**: the server has no password. It is made for a loopback address (`127.0.0.1`): it then refuses requests whose host is not `localhost`, `127.0.0.1` or `::1` (DNS rebinding) or whose origin is foreign, and only accepts modifications as JSON. It can only tune the sound of this process, it writes no file. Do not expose it on a network.
+- An output ceiling (`-ceiling`, `Pipeline.Ceiling`) is not set in the page: the starting one stays in place whatever the setting, and the export reminds it. The "Ceiling" slider of a profile's limiter therefore has no effect above it. The original (A/B) is not capped.
+- `-serve` is incompatible with `-watch` (the panel and the file would correct each other), `-ab` and `-target-lufs`. `-serve 127.0.0.1:0` picks a free port.

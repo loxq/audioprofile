@@ -1,96 +1,96 @@
-# Exemple : une webradio Go → Icecast avec traitement du son
+# Example: a Go → Icecast web radio with sound processing
 
-[← Retour au README](../../README.md)
+[← Back to the README](../../README.md)
 
-Cet exemple montre **où s'intercaler** audioprofile dans une webradio : une playlist planifiée est décodée, traitée par un profil (qui peut changer d'une émission à l'autre), ré-encodée en mp3 puis poussée sur Icecast, avec l'annonce du titre en cours.
+This example shows **where to slot** audioprofile into a web radio: a scheduled playlist is decoded, processed by a profile (which can change from one show to the next), re-encoded to mp3 and pushed to Icecast, with the announcement of the current title.
 
 ```
- votre programme                    audioprofile                      votre programme
+ your program                       audioprofile                      your program
 ┌──────────────────────┐        ┌──────────────────────┐         ┌──────────────────────────┐
-│ planning ──▶ décodage │ ─ PCM ▶│ Switcher             │ ─ PCM ─▶│ encodage mp3 ──▶ Icecast │
-│  (morceau suivant)    │        │  profil, compresseur,│         │  (ffmpeg dans l'exemple) │
-│                       │        │  limiteur, effets…   │         └──────────────────────────┘
+│ schedule ──▶ decoding │ ─ PCM ▶│ Switcher             │ ─ PCM ─▶│ mp3 encoding ──▶ Icecast │
+│  (next track)         │        │  profile, compressor,│         │  (ffmpeg in the example) │
+│                       │        │  limiter, effects…   │         └──────────────────────────┘
 └─────────┬─────────────┘        └──────────▲───────────┘                    
-          │ au début de chaque morceau :    │ Swap, sans clic
-          └─ profil du morceau ─────────────┘     + annonce du titre (admin Icecast)
+          │ at the start of each track:     │ Swap, no click
+          └─ profile of the track ──────────┘     + title announcement (Icecast admin)
 ```
 
-Le traitement s'insère **entre votre décodeur et votre encodeur**, là où le son est du PCM. Vos fichiers sont déjà normalisés (même codec, même débit, même fréquence d'échantillonnage) : il n'y a rien à rééchantillonner, et l'étage de traitement n'est là que pour la couleur et la protection (égalisation, compression, limiteur).
+The processing slots in **between your decoder and your encoder**, where the sound is PCM. Your files are already normalized (same codec, same bitrate, same sample rate): there is nothing to resample, and the processing stage is only there for color and protection (equalization, compression, limiter).
 
-## Essayer
+## Try it
 
-Il faut `ffmpeg` (avec `libmp3lame`) et un serveur Icecast qui tourne, par exemple le paquet `icecast2` de votre distribution avec son mot de passe de source.
+You need `ffmpeg` (with `libmp3lame`) and a running Icecast server, for example your distribution's `icecast2` package with its source password.
 
 ```sh
 go run ./examples/webradio \
   -playlist playlist.txt \
-  -output icecast://source:MOT-DE-PASSE@127.0.0.1:8000/live \
-  -admin-password MOT-DE-PASSE-ADMIN \
-  -config reglages.yaml
+  -output icecast://source:PASSWORD@127.0.0.1:8000/live \
+  -admin-password ADMIN-PASSWORD \
+  -config settings.yaml
 ```
 
-Écoutez `http://127.0.0.1:8000/live` : les titres s'affichent à chaque morceau et le profil change avec la liste. Sans Icecast, `-output sortie.mp3` écrit un fichier pour essayer.
+Listen to `http://127.0.0.1:8000/live`: the titles show up at each track and the profile changes with the list. Without Icecast, `-output output.mp3` writes a file to try it out.
 
-### La liste
+### The list
 
-Un chemin par ligne. `#profile: nom` s'applique aux morceaux suivants (« #profile: » seul revient au profil par défaut), et ce qui suit la première barre verticale est le titre annoncé. Les chemins relatifs sont relatifs à la liste.
+One path per line. `#profile: name` applies to the following tracks (a bare `#profile:` goes back to the default profile), and what follows the first vertical bar is the announced title. Relative paths are relative to the list.
 
 ```text
-# le matin
+# the morning
 #profile: radio-talk
-journal.mp3 | Le journal
-chronique.mp3
+news.mp3 | The news
+column.mp3
 
 #profile: radio-hits
-musique/a.mp3 | Artiste - Titre
-musique/b.mp3
+music/a.mp3 | Artist - Title
+music/b.mp3
 ```
 
-Les profils sont ceux de la bibliothèque (`radio-talk`, `radio-hits`, `tube`…) ou ceux de votre fichier `-config` ([le format](../../docs/reglage.md)). Un profil inconnu est signalé et la chaîne garde le précédent.
+The profiles are those of the library (`radio-talk`, `radio-hits`, `tube`…) or those of your `-config` file ([the format](../../docs/tuning.md)). An unknown profile is reported and the chain keeps the previous one.
 
-### Les options
+### The options
 
-| Option | Rôle |
+| Option | Role |
 |--------|------|
-| `-playlist` | la liste de morceaux |
-| `-output` | `icecast://source:mdp@hote:8000/montage`, ou un fichier `.mp3` |
-| `-bitrate` | débit mp3 (128k par défaut) |
-| `-rate`, `-channels` | format du flux traité : 44100 Hz, 2 canaux (doit être celui de vos fichiers) |
-| `-config`, `-profile`, `-intensity`, `-fx` | profils personnalisés, profil par défaut (vide : aucun traitement), intensité, effets après le profil |
-| `-level -15` | niveau de vos fichiers en LUFS, conservé par les profils ([détail](../../docs/profils.md#garder-le-niveau-de-la-source)) ; 0 : non compensé |
-| `-ceiling -3` | plafond de sortie en dBFS, pour garder de la marge avant l'encodage mp3 ([quelle valeur selon `-bitrate`](../../docs/cretes-mp3.md)) ; 0 : aucun plafond ajouté |
-| `-admin-user`, `-admin-password` | administration d'Icecast : annonce le titre en cours (vide : pas d'annonce) |
-| `-panel 127.0.0.1:8080` | ouvre le panneau de réglage sur le flux qui part vers Icecast, avec ses vumètres, sa sonie et son spectre avant / après |
-| `-loop` | repasser la liste quand elle est finie (vrai par défaut) |
-| `-retry` | pause avant de relancer l'encodeur s'il s'arrête (3 s) |
+| `-playlist` | the track list |
+| `-output` | `icecast://source:pw@host:8000/mount`, or an `.mp3` file |
+| `-bitrate` | mp3 bitrate (128k by default) |
+| `-rate`, `-channels` | format of the processed stream: 44100 Hz, 2 channels (must be that of your files) |
+| `-config`, `-profile`, `-intensity`, `-fx` | custom profiles, default profile (empty: no processing), intensity, effects after the profile |
+| `-level -15` | level of your files in LUFS, preserved by the profiles ([details](../../docs/profiles.md#keeping-the-source-level)); 0: not compensated |
+| `-ceiling -3` | output ceiling in dBFS, to keep headroom before the mp3 encoding ([which value for which `-bitrate`](../../docs/mp3-peaks.md)); 0: no ceiling added |
+| `-admin-user`, `-admin-password` | Icecast administration: announces the current title (empty: no announcement) |
+| `-panel 127.0.0.1:8080` | opens the tuning panel on the stream going to Icecast, with its VU meters, its loudness and its before / after spectrum |
+| `-loop` | replay the list when it is finished (true by default) |
+| `-retry` | pause before restarting the encoder if it stops (3 s) |
 
-## Ce que fait l'exemple, et ce que vous reprenez
+## What the example does, and what you take over
 
-Trois morceaux de code valent la peine d'être repris, le reste est de la tuyauterie ffmpeg que vous avez déjà :
+Three pieces of code are worth taking over; the rest is ffmpeg plumbing that you already have:
 
-- **`trackSource`** ([source.go](source.go)) : enchaîne les morceaux décodés en **un seul flux PCM continu**. C'est ce qui permet à la chaîne de vivre d'un morceau à l'autre : l'AGC, le compresseur et le limiteur gardent leur état, et rien n'est vidé à chaque fin de fichier. Il appelle `onTrack` quand un morceau entre dans la chaîne, saute un morceau qui ne s'ouvre pas (une radio ne s'arrête pas pour un fichier cassé), et rend toujours des trames entières.
-- **`applyProfile`** ([radio.go](radio.go)) : au début de chaque morceau, passe la chaîne au profil demandé avec `Switcher.Swap` (`live.Pipeline.Build`), sans clic, et ne fait rien si le profil est déjà en place. Avec le panneau ouvert, le changement passe par `live.Tuner` pour que le panneau reste cohérent.
-- **L'annonce du titre** ([icecast.go](icecast.go)) : `/admin/metadata?mode=updinfo` d'Icecast, hors du chemin du son. Au démarrage, le premier titre est annoncé avant que l'encodeur soit connecté : Icecast le refuse, donc l'annonce est retentée un moment.
+- **`trackSource`** ([source.go](source.go)): chains the decoded tracks into **a single continuous PCM stream**. This is what lets the chain live from one track to the next: the AGC, the compressor and the limiter keep their state, and nothing is flushed at each end of file. It calls `onTrack` when a track enters the chain, skips a track that does not open (a radio does not stop for a broken file), and always returns whole frames.
+- **`applyProfile`** ([radio.go](radio.go)): at the start of each track, switches the chain to the requested profile with `Switcher.Swap` (`live.Pipeline.Build`), without a click, and does nothing if the profile is already in place. With the panel open, the change goes through `live.Tuner` so that the panel stays consistent.
+- **The title announcement** ([icecast.go](icecast.go)): Icecast's `/admin/metadata?mode=updinfo`, off the sound path. At startup, the first title is announced before the encoder is connected: Icecast refuses it, so the announcement is retried for a while.
 
-Les deux endroits où votre programme se branche sont de petites interfaces :
+The two places where your program plugs in are small interfaces:
 
 <!-- doccheck:skip -->
 ```go
-type scheduler interface{ Next(ctx context.Context) (Track, bool) }                 // le morceau suivant
-type opener func(ctx context.Context, path string) (io.ReadCloser, error)           // son PCM s16le du morceau
+type scheduler interface{ Next(ctx context.Context) (Track, bool) }                 // the next track
+type opener func(ctx context.Context, path string) (io.ReadCloser, error)           // s16le PCM sound of the track
 ```
 
-Remplacez la liste par votre planificateur et le décodeur ffmpeg par votre décodeur Go : `options.hooks` prend les deux. L'encodeur et la poussée vers Icecast sont ici assurés par ffmpeg (`-f mp3 icecast://…`), un seul processus qui reçoit le PCM traité ; si vous avez déjà votre propre encodeur et client Icecast, branchez-les sur la sortie du `Switcher` (`io.Copy(votreEncodeur, sw)`).
+Replace the list with your scheduler and the ffmpeg decoder with your Go decoder: `options.hooks` takes both. The encoder and the push to Icecast are handled here by ffmpeg (`-f mp3 icecast://…`), a single process that receives the processed PCM; if you already have your own encoder and Icecast client, plug them on the output of the `Switcher` (`io.Copy(yourEncoder, sw)`).
 
-Le programme relance l'encodeur s'il s'arrête (Icecast redémarré, réseau coupé) et reprend là où en est la liste, comme une radio en direct : le son de la coupure est perdu.
+The program restarts the encoder if it stops (Icecast restarted, network cut) and resumes where the list is, like a live radio: the sound of the outage is lost.
 
-## À savoir
+## Good to know
 
-- **Le niveau.** Les profils changent la sonie. Donnez le niveau de vos fichiers avec `-level` pour la conserver (à environ 1,5 LU près à intensité 1, voir [Profils prédéfinis](../../docs/profils.md#garder-le-niveau-de-la-source)).
-- **Le titre annoncé** arrive quand le morceau entre dans la chaîne ; les auditeurs l'entendent un peu plus tard, de la taille des tampons de l'encodeur et d'Icecast.
-- **L'enchaînement** n'ouvre pas le morceau suivant à l'avance : le démarrage du décodeur (quelques dizaines de millisecondes) est absorbé par les tampons. Pour un enchaînement sans aucun accroc, ouvrez le suivant pendant que le courant joue.
-- **Pas de fondu enchaîné** entre deux morceaux : ils sont mis bout à bout.
-- Le panneau n'a pas de mot de passe : il n'est écouté que sur une adresse de bouclage. Avec lui, le planning l'emporte sur vos réglages à chaque changement de profil.
+- **The level.** The profiles change the loudness. Give the level of your files with `-level` to preserve it (to within about 1.5 LU at intensity 1, see [Preset profiles](../../docs/profiles.md#keeping-the-source-level)).
+- **The announced title** arrives when the track enters the chain; listeners hear it a little later, by the size of the encoder and Icecast buffers.
+- **The chaining** does not open the next track in advance: the decoder start-up (a few tens of milliseconds) is absorbed by the buffers. For a chaining without any hiccup, open the next one while the current one plays.
+- **No crossfade** between two tracks: they are put end to end.
+- The panel has no password: it is only listened on a loopback address. With it, the schedule wins over your settings at each profile change.
 
 ## Tests
 
@@ -98,6 +98,6 @@ Le programme relance l'encodeur s'il s'arrête (Icecast redémarré, réseau cou
 go test ./examples/webradio
 ```
 
-Les tests de bout en bout (qui demandent `ffmpeg` avec `libmp3lame`, et se sautent sinon) lancent la vraie chaîne contre un faux Icecast qui parle assez de protocole pour qu'ffmpeg s'y connecte, à 10 fois le temps réel. Ils vérifient : l'authentification et les en-têtes de la source, **un profil différent par morceau mesuré dans le mp3 reçu** (+9 dB entre `quiet` et `loud`), l'annonce des titres dans l'ordre (la première est retentée), un fichier cassé ou absent sauté sans être annoncé, un profil inconnu qui laisse le précédent, l'encodeur relancé quand la connexion est coupée, et un réglage du panneau qui change le son envoyé. Les unités couvrent la liste, l'enchaînement des morceaux, la cadence en temps réel et l'annonce.
+The end-to-end tests (which need `ffmpeg` with `libmp3lame`, and are skipped otherwise) run the real chain against a fake Icecast that speaks enough protocol for ffmpeg to connect to it, at 10 times real time. They check: the authentication and the headers of the source, **a different profile per track measured in the received mp3** (+9 dB between `quiet` and `loud`), the announcement of titles in order (the first one is retried), a broken or missing file skipped without being announced, an unknown profile that leaves the previous one, the encoder restarted when the connection is cut, and a panel setting that changes the sound sent. The unit tests cover the list, the chaining of tracks, the real-time pacing and the announcement.
 
-Je l'ai aussi essayé contre un vrai Icecast 2.4.4 en local : le flux est reçu et écoutable, les titres s'affichent, et le niveau change entre les deux morceaux comme prévu.
+I also tried it against a real Icecast 2.4.4 locally: the stream is received and listenable, the titles show up, and the level changes between the two tracks as expected.

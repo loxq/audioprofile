@@ -1,38 +1,38 @@
-# Mémoire et charge
+# Memory and load
 
-[← Retour au README](../README.md)
+[← Back to the README](../README.md)
 
-La chaîne de diffusion ne charge jamais un morceau en mémoire : elle travaille au fil de l'eau, avec des tampons dont la taille ne dépend pas de la durée. Seuls `NormalizeLoudness` et les options `-ab` et `-target-lufs` de la commande gardent un morceau entier en mémoire, et aucun n'a sa place dans une diffusion.
+The broadcast chain never loads a track in memory: it works in a streaming fashion, with buffers whose size does not depend on the duration. Only `NormalizeLoudness` and the command's `-ab` and `-target-lufs` options keep a whole track in memory, and none of them belongs in a broadcast.
 
-## Ce qui a été mesuré
+## What was measured
 
-La chaîne d'une webradio : profil `radio-hits` avec un niveau de source à −15 LUFS, un [`Switcher`](streaming.md#le-switcher) qui change de profil toutes les 3 minutes d'audio, et deux [`Meter`](mesure.md#mesure-en-continu-meter) (entrée et sortie). La source est un extrait de 10 s en boucle, en 44,1 kHz stéréo, lue plus vite que le temps réel. Go 1.27, linux/amd64, machine à 12 fils d'exécution.
+The chain of a web radio: `radio-hits` profile with a source level of −15 LUFS, a [`Switcher`](streaming.md#the-switcher) that changes profile every 3 minutes of audio, and two [`Meter`s](measurement.md#continuous-measurement-meter) (input and output). The source is a 10 s excerpt in a loop, in 44.1 kHz stereo, read faster than real time. Go 1.27, linux/amd64, machine with 12 threads.
 
-### Un flux, 4 heures d'audio
+### One stream, 4 hours of audio
 
-| Audio traité | Tas Go vivant | Mémoire résidente (RSS) | Alloué au total |
+| Audio processed | Live Go heap | Resident memory (RSS) | Total allocated |
 |---|---|---|---|
-| source seule, sans chaîne | 2,2 Mo | 7,6 Mo | 2 Mo |
-| 1 min | 3,2 Mo | 16,1 Mo | 5 Mo |
-| 30 min | 3,2 Mo | 15,4 Mo | 6 Mo |
-| 60 min | 3,2 Mo | 15,7 Mo | 7 Mo |
-| 180 min | 3,2 Mo | 18,0 Mo | 12 Mo |
-| 240 min | | 17,6 Mo | 14 Mo |
+| source alone, no chain | 2.2 MB | 7.6 MB | 2 MB |
+| 1 min | 3.2 MB | 16.1 MB | 5 MB |
+| 30 min | 3.2 MB | 15.4 MB | 6 MB |
+| 60 min | 3.2 MB | 15.7 MB | 7 MB |
+| 180 min | 3.2 MB | 18.0 MB | 12 MB |
+| 240 min | | 17.6 MB | 14 MB |
 
-Le tas vivant ne croît pas avec la durée. Le pic de mémoire résidente est de 18,4 Mo. La chaîne ajoute environ **1 Mo de tas vivant** et une dizaine de Mo de mémoire résidente.
+The live heap does not grow with the duration. The resident memory peak is 18.4 MB. The chain adds about **1 MB of live heap** and about ten MB of resident memory.
 
-### Dix flux simultanés, 20 minutes chacun
+### Ten simultaneous streams, 20 minutes each
 
-Tas vivant autour de 11,6 Mo (environ 1 Mo par flux), mémoire résidente de 31 à 35 Mo, pic à 35,4 Mo, 33 Mo alloués au total.
+Live heap around 11.6 MB (about 1 MB per stream), resident memory from 31 to 35 MB, peak at 35.4 MB, 33 MB allocated in total.
 
-### Allocations et charge
+### Allocations and load
 
-- **En régime établi, la chaîne n'alloue rien** : ses tampons sont réutilisés, et un test le vérifie pour tous les profils (`alloc_test.go`). Ce qui s'ajoute au fil des heures vient pour l'essentiel de la construction d'une nouvelle chaîne à chaque changement de profil. Sur 4 heures d'un flux : 13 passages du ramasse-miettes.
-- Avant la réutilisation des tampons, la même mesure allouait environ 32 Mo par minute d'audio et par flux (7,7 Go et 2 371 passages sur 4 heures).
-- **Charge** : un flux seul traité à 30 fois le temps réel, soit 3 à 4 % d'un cœur ; dix flux à la fois, 186 fois le temps réel au total.
+- **In steady state, the chain allocates nothing**: its buffers are reused, and a test checks it for all profiles (`alloc_test.go`). What adds up over the hours mostly comes from building a new chain at each profile change. Over 4 hours of one stream: 13 garbage collector runs.
+- Before the buffers were reused, the same measurement allocated about 32 MB per minute of audio and per stream (7.7 GB and 2,371 runs over 4 hours).
+- **Load**: a single stream processed at 30 times real time, i.e. 3 to 4% of one core; ten streams at once, 186 times real time in total.
 
-## Les limites de la mesure
+## The limits of the measurement
 
-- Les 4 heures sont des heures **d'audio**, traitées en 8 minutes : ce n'est pas un service qui tourne pendant des heures ou des jours.
-- Ni le décodage mp3, ni l'encodage, ni l'envoi vers Icecast, ni le panneau web ne sont comptés.
-- La charge dépend de la machine et du profil.
+- The 4 hours are hours **of audio**, processed in 8 minutes: this is not a service running for hours or days.
+- Neither the mp3 decoding, nor the encoding, nor the sending to Icecast, nor the web panel are counted.
+- The load depends on the machine and on the profile.

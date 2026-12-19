@@ -1,81 +1,81 @@
-# Crêtes après encodage mp3
+# Peaks after mp3 encoding
 
-[← Retour au README](../README.md)
+[← Back to the README](../README.md)
 
-Le [limiteur](briques.md#limiteur) borne les échantillons du PCM qu'il rend. L'encodage mp3 transforme ensuite le signal : une fois décodé, il peut dépasser ce plafond, et même la pleine échelle (0 dBFS). Un lecteur qui décode en 16 bits écrête alors ces échantillons.
+The [limiter](blocks.md#limiter) bounds the samples of the PCM it returns. The mp3 encoding then transforms the signal: once decoded, it can exceed this ceiling, and even full scale (0 dBFS). A player that decodes to 16 bits then clips these samples.
 
-**En bref :** avant un encodage mp3, le plafond de −1 dBFS des profils `radio-*` ne suffit pas en dessous de 320 kbit/s. Baisser le plafond réduit les dépassements, au prix d'un peu de sonie. Un limiteur *true peak* n'y changerait pas grand-chose.
+**In short:** before an mp3 encoding, the −1 dBFS ceiling of the `radio-*` profiles is not enough below 320 kbit/s. Lowering the ceiling reduces the overshoots, at the cost of some loudness. A *true peak* limiter would not change much.
 
-## Ce qui a été mesuré
+## What was measured
 
-Huit morceaux (les trois de `testdata/` et cinq autres, non versionnés), de −19,1 à −7,7 LUFS avant traitement, passés dans les sept profils `radio-*` à intensité 1, soit **56 fichiers par case**. Chaque fichier est encodé avec libmp3lame 3.100 (ffmpeg 6.1.1, débit constant, réglages par défaut), puis décodé en flottant, où rien n'est écrêté. Tout est en 44,1 kHz stéréo.
+Eight tracks (the three in `testdata/` and five others, not versioned), from −19.1 to −7.7 LUFS before processing, run through the seven `radio-*` profiles at intensity 1, i.e. **56 files per cell**. Each file is encoded with libmp3lame 3.100 (ffmpeg 6.1.1, constant bitrate, default settings), then decoded to floating point, where nothing is clipped. Everything is 44.1 kHz stereo.
 
-Deux façons d'alimenter la chaîne :
+Two ways of feeding the chain:
 
-- **A** : le morceau tel quel, atténué de 1 dB au décodage, sans `-level` ;
-- **B** : le morceau amené à −11 LUFS par un gain fixe, avec `-level -11`.
+- **A**: the track as is, attenuated by 1 dB at decoding, without `-level`;
+- **B**: the track brought to −11 LUFS by a fixed gain, with `-level -11`.
 
-### Avec le plafond actuel (−1 dBFS)
+### With the current ceiling (−1 dBFS)
 
-Chaque case donne la crête maximale après décodage, puis le nombre de fichiers qui dépassent 0 dBFS.
+Each cell gives the maximum peak after decoding, then the number of files that exceed 0 dBFS.
 
-| Débit      | A                 | B                 |
+| Bitrate    | A                 | B                 |
 |------------|-------------------|-------------------|
-| 96 kbit/s  | +2,4 dBFS (27/56) | +1,4 dBFS (27/56) |
-| 128 kbit/s | +2,6 dBFS (23/56) | +1,8 dBFS (16/56) |
-| 192 kbit/s | +2,0 dBFS (10/56) | +1,1 dBFS (8/56)  |
-| 320 kbit/s | +0,1 dBFS (3/56)  | +0,2 dBFS (1/56)  |
+| 96 kbit/s  | +2.4 dBFS (27/56) | +1.4 dBFS (27/56) |
+| 128 kbit/s | +2.6 dBFS (23/56) | +1.8 dBFS (16/56) |
+| 192 kbit/s | +2.0 dBFS (10/56) | +1.1 dBFS (8/56)  |
+| 320 kbit/s | +0.1 dBFS (3/56)  | +0.2 dBFS (1/56)  |
 
-Avant encodage, la crête d'échantillon est à −1,00 dBFS. Peu d'échantillons dépassent : dans le fichier le plus touché, 0,0025 % à 96 kbit/s, 0,0018 % à 128 et 0,0005 % à 192. L'effet à l'écoute n'a pas été évalué.
+Before encoding, the sample peak is at −1.00 dBFS. Few samples overshoot: in the most affected file, 0.0025% at 96 kbit/s, 0.0018% at 128 and 0.0005% at 192. The effect when listening has not been evaluated.
 
-**L'encodeur dépasse aussi sans traitement.** Les mêmes morceaux, encodés sans passer par la bibliothèque (crêtes d'au plus 0 dBFS avant encodage), montent à +1,9 dBFS à 128 kbit/s, +1,0 à 160, +1,6 à 192, +0,9 à 256 et +0,6 à 320.
+**The encoder also overshoots without processing.** The same tracks, encoded without going through the library (peaks of at most 0 dBFS before encoding), rise to +1.9 dBFS at 128 kbit/s, +1.0 at 160, +1.6 at 192, +0.9 at 256 and +0.6 at 320.
 
-### Avec un plafond plus bas
+### With a lower ceiling
 
-Entrée A.
+Input A.
 
-| Débit      | −1 dBFS (actuel)  | −2 dBFS           | −3 dBFS          |
+| Bitrate    | −1 dBFS (current) | −2 dBFS           | −3 dBFS          |
 |------------|-------------------|-------------------|------------------|
-| 128 kbit/s | +2,6 dBFS (23/56) | +1,4 dBFS (8/56)  | +0,7 dBFS (2/56) |
-| 160 kbit/s | +1,8 dBFS (13/56) | +0,7 dBFS (4/56)  | +0,2 dBFS (1/56) |
-| 192 kbit/s | +2,0 dBFS (10/56) | +0,3 dBFS (2/56)  | −0,8 dBFS (0/56) |
-| 256 kbit/s | +0,9 dBFS (9/56)  | −0,3 dBFS (0/56)  | −1,1 dBFS (0/56) |
-| 320 kbit/s | +0,1 dBFS (3/56)  | −0,8 dBFS (0/56)  | −1,7 dBFS (0/56) |
+| 128 kbit/s | +2.6 dBFS (23/56) | +1.4 dBFS (8/56)  | +0.7 dBFS (2/56) |
+| 160 kbit/s | +1.8 dBFS (13/56) | +0.7 dBFS (4/56)  | +0.2 dBFS (1/56) |
+| 192 kbit/s | +2.0 dBFS (10/56) | +0.3 dBFS (2/56)  | −0.8 dBFS (0/56) |
+| 256 kbit/s | +0.9 dBFS (9/56)  | −0.3 dBFS (0/56)  | −1.1 dBFS (0/56) |
+| 320 kbit/s | +0.1 dBFS (3/56)  | −0.8 dBFS (0/56)  | −1.7 dBFS (0/56) |
 
-Baisser le plafond coûte de la sonie : en moyenne 0,35 LU à −2 dBFS et 0,8 LU à −3 dBFS.
+Lowering the ceiling costs loudness: on average 0.35 LU at −2 dBFS and 0.8 LU at −3 dBFS.
 
-### Un limiteur *true peak* ?
+### A *true peak* limiter?
 
-Il a été simulé, hors de la bibliothèque : la sortie du profil est suréchantillonnée quatre fois, limitée de nouveau à −1 dBFS, puis ramenée à 44,1 kHz. La crête vraie avant encodage (mesurée par ffmpeg, `ebur128=peak=true`) descend alors de +1,5 à −0,8 dBFS au plus, mais il reste des dépassements après encodage : 19 fichiers sur 56 à 128 kbit/s (au plus +1,8 dBFS), 7 à 192 (+1,8), aucun à 320. L'essentiel du dépassement vient de l'encodage, pas des crêtes entre échantillons.
+It was simulated, outside the library: the profile's output is oversampled four times, limited again at −1 dBFS, then brought back to 44.1 kHz. The true peak before encoding (measured by ffmpeg, `ebur128=peak=true`) then drops from +1.5 to at most −0.8 dBFS, but overshoots remain after encoding: 19 files out of 56 at 128 kbit/s (at most +1.8 dBFS), 7 at 192 (+1.8), none at 320. Most of the overshoot comes from the encoding, not from the peaks between samples.
 
-## Baisser le plafond
+## Lowering the ceiling
 
-À partir de ces mesures, des points de départ selon le débit :
+From these measurements, starting points by bitrate:
 
-| Débit de l'encodeur | Plafond |
-|---------------------|---------|
-| 320 kbit/s          | −1 dBFS |
-| 192 à 256 kbit/s    | −2 dBFS |
-| 128 à 160 kbit/s    | −3 dBFS |
+| Encoder bitrate  | Ceiling |
+|------------------|---------|
+| 320 kbit/s       | −1 dBFS |
+| 192 to 256 kbit/s | −2 dBFS |
+| 128 to 160 kbit/s | −3 dBFS |
 
-Ils ne garantissent pas l'absence de dépassement : il en reste en dessous de 256 kbit/s et, à 320, sur 3 fichiers sur 56 (+0,1 dBFS au plus).
+They do not guarantee the absence of overshoot: some remain below 256 kbit/s and, at 320, on 3 files out of 56 (+0.1 dBFS at most).
 
-Le plafond de sortie se règle avec `live.Pipeline.Ceiling`, propre à chaque flux, ou avec [`-ceiling`](cli.md#plafonner-la-sortie--ceiling) dans la commande :
+The output ceiling is set with `live.Pipeline.Ceiling`, specific to each stream, or with [`-ceiling`](cli.md#capping-the-output--ceiling) in the command:
 
 ```go
-pl := live.Pipeline{Profile: "radio-hits", Intensity: 1, Rate: 44100, Channels: 2, Ceiling: -3} // flux à 128 kbit/s
+pl := live.Pipeline{Profile: "radio-hits", Intensity: 1, Rate: 44100, Channels: 2, Ceiling: -3} // 128 kbit/s stream
 build, _ := pl.Build(nil)
 sw := audioprofile.NewSwitcher(src, pl.Rate, pl.Channels, build)
 io.Copy(out, sw)
 ```
 
-Aucune crête d'échantillon de la chaîne ne dépasse ce plafond, effets compris, y compris quand le niveau de la source est donné (`Level`). Sur un profil à limiteur sans effets, cela revient à abaisser son limiteur, ce qui a été mesuré ici. Avec un autre profil, un ampli ou des effets, un limiteur est ajouté en fin de chaîne : le plafond est tenu, mais ces cas n'ont pas été mesurés après encodage.
+No sample peak of the chain exceeds this ceiling, effects included, including when the source level is given (`Level`). On a profile with a limiter and no effects, this amounts to lowering its limiter, which is what was measured here. With another profile, an amp or effects, a limiter is added at the end of the chain: the ceiling is held, but these cases have not been measured after encoding.
 
-Sans le paquet `live`, baissez le plafond du limiteur du profil (`ProfileSettings.Limiter.CeilingDB`, ou `limiter: {ceiling: -3}` dans le [fichier de réglages](reglage.md)).
+Without the `live` package, lower the profile's limiter ceiling (`ProfileSettings.Limiter.CeilingDB`, or `limiter: {ceiling: -3}` in the [settings file](tuning.md)).
 
-## Les limites de la mesure
+## The limits of the measurement
 
-- Seuls les profils `radio-*` sont mesurés. Les autres profils n'ont pas de limiteur sans niveau de source ; leur en ajouter un change aussi leur gain automatique.
-- Un seul encodeur, en débit constant. Un autre encodeur, un débit variable ou d'autres réglages peuvent donner d'autres chiffres.
-- La sonie perdue, les plafonds à −2 et −3 dBFS et les débits de 160 et 256 kbit/s sont mesurés avec l'entrée A seulement.
-- Huit morceaux de musique, pas de parole.
+- Only the `radio-*` profiles are measured. The other profiles have no limiter without a source level; adding one to them also changes their automatic gain.
+- A single encoder, at constant bitrate. Another encoder, a variable bitrate or other settings can give other figures.
+- The lost loudness, the −2 and −3 dBFS ceilings and the 160 and 256 kbit/s bitrates are measured with input A only.
+- Eight tracks of music, no speech.

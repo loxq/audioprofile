@@ -1,40 +1,40 @@
-# Exemple de fichier de réglages pour : audioprofile -config audioprofile.example.yaml ...
+# Example settings file for: audioprofile -config audioprofile.example.yaml ...
 #
-# Tout ce qui n'est pas écrit garde sa valeur codée en dur : un fichier vide ne change rien.
-# Pour voir toutes les valeurs actuelles, prêtes à être éditées : audioprofile -dump-config
-# Les clés inconnues sont refusées (une faute de frappe n'est jamais ignorée en silence).
-# Les nombres sont ceux d'une intensité de 1 ; -intensity s'applique par-dessus.
+# Everything that is not written keeps its hard-coded value: an empty file changes nothing.
+# To see all the current values, ready to edit: audioprofile -dump-config
+# Unknown keys are refused (a typo is never silently ignored).
+# The numbers are those of an intensity of 1; -intensity applies on top.
 
 profiles:
-  # Un profil prédéfini : seules les clés écrites changent.
+  # A preset profile: only the keys written change.
   rock:
     compression:
-      ratio: 4            # threshold, ratio, attack, release, knee, makeup restent ceux du rock
+      ratio: 4            # threshold, ratio, attack, release, knee, makeup stay those of rock
     saturation:
       drive: 8            # drive, bias, output (dB), stages
 
   radio-hits:
-    width: 1.4            # largeur stéréo (0 : pas d'élargissement)
+    width: 1.4            # stereo width (0: no widening)
     limiter:
       ceiling: -2         # ceiling (dBFS), lookahead (ms), release (ms)
     multiband:
-      bands:              # fusionné bande par bande (grave → aigu) : seule la 1re bande change,
-        - {threshold: -24, ratio: 3}   # les suivantes gardent leur valeur de départ
+      bands:              # merged band by band (low → high): only the 1st band changes,
+        - {threshold: -24, ratio: 3}   # the following ones keep their starting value
 
   radio-natural:
-    limiter: {enabled: false}   # enabled: false supprime l'étage (compression, saturation, multiband, limiter)
+    limiter: {enabled: false}   # enabled: false removes the stage (compression, saturation, multiband, limiter)
 
-  # Les bandes d'égalisation sont remplacées en bloc (pas de fusion) : écrivez-les toutes.
-  # type : lowshelf, peaking, highshelf, gain, highpass, lowpass, notch
+  # The equalization bands are replaced as a whole (no merging): write them all.
+  # type: lowshelf, peaking, highshelf, gain, highpass, lowpass, notch
   jazz:
     bands:
       - {type: lowshelf, freq: 120, gain: 3}
       - {type: peaking, freq: 800, gain: -1, q: 1}
       - {type: highshelf, freq: 10000, gain: 1.5}
 
-  # Un nom nouveau crée un profil, utilisable avec -profile. « base » part d'un profil prédéfini ;
-  # sans base, on part de rien.
-  jazz-sombre:
+  # A new name creates a profile, usable with -profile. "base" starts from a preset profile;
+  # without a base, we start from nothing.
+  dark-jazz:
     base: jazz
     bands:
       - {type: lowshelf, freq: 120, gain: 4}
@@ -45,14 +45,14 @@ amps:
   # drive, stages, bias, bass, mid, treble (dB), cabinet, output (dB)
   crunch:
     drive: 11
-    cabinet: false        # -cabinet sur la ligne de commande l'active quand même
+    cabinet: false        # -cabinet on the command line enables it anyway
 
-  mon-lead:
+  my-lead:
     base: lead
     stages: 4
 
 fx:
-  # Valeurs par défaut des paramètres de -fx : la ligne de commande l'emporte, et un paramètre
-  # obligatoire (freq de hpf) devient facultatif. Un booléen vaut 1 ou 0.
+  # Default values of the -fx parameters: the command line wins, and a required
+  # parameter (freq of hpf) becomes optional. A boolean is 1 or 0.
   delay: {time: 350, feedback: 0.4, pingpong: true}
   hpf: {freq: 80}
