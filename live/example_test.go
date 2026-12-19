@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/loxq/audioprofile"
 	"github.com/loxq/audioprofile/live"
 )
 
@@ -31,4 +32,22 @@ func ExamplePipeline_Build_error() {
 	_, err := pl.Build(nil)
 	fmt.Println(err)
 	// Output: fx reverb: room must be in [0, 1] (got 3)
+}
+
+func ExamplePipeline_Build_outputLoudness() {
+	// hold the output at -16 LUFS whatever the track; one LevelState per stream,
+	// so that the correction survives a change of chain
+	pl := live.Pipeline{
+		Profile: "radio-hits", Intensity: 1, Rate: 44100, Channels: 2,
+		OutputLUFS: -16, LevelState: &audioprofile.LevelState{},
+	}
+	build, err := pl.Build(nil)
+	fmt.Println(err)
+
+	in := make([]byte, 4*44100) // one second of stereo silence: the correction holds
+	out, _ := io.ReadAll(build(bytes.NewReader(in)))
+	fmt.Println(len(out) == len(in), pl.LevelState.CorrectionDB() == 0)
+	// Output:
+	// <nil>
+	// true true
 }

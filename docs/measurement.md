@@ -105,6 +105,10 @@ func (s ProfileSettings) EQResponse(sampleRate int, intensity float64, freqsHz [
 
 `BandsResponse` gives the gain (dB) of a series of bands at each of the frequencies: the response of what `Equalizer` would apply. `EQResponse` gives it for the equalizer of a profile, **at the requested intensity and with the automatic gain included** (that of `ApplyProfileSettings`): this is the curve to draw on the spectrum. Only the equalization is in it, not the compressor, the saturation or the multiband, which depend on the signal. Invalid frequencies or ones beyond Nyquist give 0; a zero or NaN intensity gives zeros.
 
+## Holding a loudness on the fly
+
+`NormalizeLoudness` needs the whole track. For a stream, [`ApplyProfileToTarget`](profiles.md#steering-the-output-level) measures the K-weighted loudness of its own output (the same filter and gate as above, in 100 ms steps over a 3 s window) and corrects a gain slowly toward a target; the command-line form is [`-out-lufs`](cli.md#holding-the-output-loudness--out-lufs).
+
 ## A/B comparison at equal loudness
 
 ```go
