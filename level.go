@@ -100,7 +100,7 @@ func (s *LevelState) set(db float64) { s.bits.Store(math.Float64bits(db)) }
 // The controlled gain starts at the open-loop value of ApplyProfileAtLevel (the fixed offset of the profile, brought
 // to t.LUFS), then a slow correction takes out what that average does not know: the real loudness of the
 // output, measured after the limiter, is brought to the target by at most 1 dB per second upward and 2 dB downward,
-// with a time constant of 8 s. It never jumps, and it does nothing audible at the scale of a phrase: it is a
+// with a time constant of 5 s. It never jumps, and it is slow next to a phrase: it is a
 // trim, not a second AGC.
 //
 //   - The measure ignores what is under −50 LUFS (silence, pauses, gaps between tracks): they do not make the gain

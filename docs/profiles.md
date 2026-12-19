@@ -163,7 +163,7 @@ gain (ReferenceLUFS − levelLUFS) → profile → controlled gain → limiter �
 ```
 
 - **Starting point**: the controlled gain starts at the open-loop value of `ApplyProfileAtLevel` (the offset of the profile, brought to `LUFS`). For the first second, the output is exactly that of `ApplyProfileAtLevel` at the same level.
-- **Correction**: the loudness of the output, measured after the limiter, is compared with the target; the gain moves toward the value that cancels the difference, with a time constant of 8 s, at most **1 dB per second upward and 2 dB downward**, along a ramp (never a jump). It is a trim, not a second AGC: nothing audible at the scale of a phrase.
+- **Correction**: the loudness of the output, measured after the limiter, is compared with the target; the gain moves toward the value that cancels the difference, with a time constant of 5 s, at most **1 dB per second upward and 2 dB downward**, along a ramp (never a jump). It is a trim, not a second AGC: it is slow next to a phrase (whether that is inaudible is for the ear to judge, it was not).
 - **Range**: the gain stays within `RangeDB` of its starting value (6 dB if `RangeDB <= 0`, 24 at most). A source farther from `levelLUFS` than the range is not fully corrected.
 - **Silence and pauses**: what is under −50 LUFS is left out of the measure. Silence, a pause or a gap between two tracks neither lowers the measure nor makes the gain climb; the gain is held until 1 s of signal has been heard.
 - **The limiter has the last word**: the peaks stay under the ceiling (−1 dBFS, or that of the profile's limiter if lower). When the limiter eats more than 3 dB of loudness (energy before against energy after, over the 3 s window), the gain stops rising: a target above what the material can reach is approached, not forced through the limiter.
@@ -177,13 +177,31 @@ The regulation is also in `live.Pipeline` (`OutputLUFS`, see [In a streaming pro
 
 | Track | Target | no profile | `radio-hits` | `radio-natural` |
 |-------|--------|------------|--------------|-----------------|
-| `sample02` (−13.3 LUFS, LRA 8.7 LU) | −16 | −15.36 (+0.64) | −15.63 (+0.37) | −15.54 (+0.46) |
-| | −12 | −11.49 (+0.51) | −11.67 (+0.33) | −11.64 (+0.36) |
-| `sample03` (−7.7 LUFS, LRA 6.7 LU) | −16 | −15.76 (+0.24) | −15.82 (+0.18) | −15.75 (+0.25) |
-| | −12 | −11.83 (+0.17) | −11.85 (+0.15) | −11.81 (+0.19) |
+| `sample02` (−13.3 LUFS, LRA 8.7 LU) | −16 | −15.62 (+0.38) | −15.81 (+0.19) | −15.73 (+0.27) |
+| | −12 | −11.72 (+0.28) | −11.84 (+0.16) | −11.80 (+0.20) |
+| `sample03` (−7.7 LUFS, LRA 6.7 LU) | −16 | −15.89 (+0.11) | −15.87 (+0.13) | −15.86 (+0.14) |
+| | −12 | −11.95 (+0.05) | −11.94 (+0.06) | −11.91 (+0.09) |
 
 By comparison, `ApplyProfileAtLevel` given the same level lands +1.15 LU (`radio-hits`) and +0.59 LU (`radio-natural`) above the source on `sample02`, and −2.49 and −2.29 LU below it on `sample03`.
 
-The remaining gap is always positive. The loop holds the mean, in dB, of the short-term loudness, while the integrated loudness weighs the loud passages more: the more a track varies, the more the second reads above the first. This is consistent with a synthetic test (a swell of ±2 dB: +0.7 LU; steady signal: under 0.1 LU), but it was not isolated on the tracks. The correction time (about 30 s to settle within 0.05 LU on a 3 dB error) and the choice of the 3 s window are starting points, not tuned by ear.
+**Seven tracks, and how the speed was chosen.** The same measurement on the two tracks above and five others (not versioned), 62 to 283 s long, at a target of −16 LUFS, with a time constant of 5 s:
 
-It is a short-term loudness held on the target, not the integrated loudness of a track, and not a guarantee for a given track.
+| Start | Gap over the whole track | Gap over the second half |
+|-------|--------------------------|--------------------------|
+| calibrated (`radio-hits`, `levelLUFS` = measured) | −0.01 to +0.31 LU (mean +0.12) | −0.42 to +0.43 LU |
+| not calibrated (no profile, range 12 dB, starts at 0 dB) | +0.21 to +1.10 LU (mean +0.51) | −0.43 to +0.66 LU |
+
+The whole-track gap is positive or nil on all seven tracks (−0.01 LU at the lowest) but the second-half gap has both signs: what is above the target comes mostly from settling, not from a regulation that overshoots once settled. (An earlier explanation, that the loop holds the mean of the short-term loudness in dB while the integrated loudness weighs loud passages more, was not confirmed: windows of 2, 3, 6 and 10 s gave the same gaps.) With the uncalibrated start the sources are louder than the target, so the start is above it by construction.
+
+The seven tracks chained into one programme (as they are, with levels from −9 to −13 LUFS, or all normalized to −15 LUFS) measure what happens at each join. Mean absolute gap per track and time to come back within 1 LU of the target after a join, with `radio-hits` calibrated:
+
+| Time constant | Gap per track | Back within 1 LU | Activity of the gain¹ |
+|---------------|---------------|------------------|-----------------------|
+| 8 s | 0.52 to 0.60 LU | 23 s | 0.20 dB/s |
+| 6 s | 0.41 to 0.47 LU | 20 to 21 s | 0.22 dB/s |
+| **5 s (chosen)** | 0.35 to 0.40 LU | 17 to 19 s | 0.23 dB/s |
+| 4 s | 0.28 to 0.33 LU | 15 s | 0.26 dB/s |
+
+¹ Mean absolute change of the gain per second after the first 40 s of a track, with no profile. A shorter time constant corrects better and faster, and moves the gain more: that is the price, and whether it is audible as pumping is for the ear to judge, it was not. 5 s is a compromise, not an optimum; a program with fewer level changes between tracks can afford 8 s. Raising the rate limits (2 dB/s up, 3 down) or shortening the hold before the first correction changed nothing or made the gap worse (the measure lags the gain, so a faster gain overshoots).
+
+It is a short-term loudness held on the target, not the integrated loudness of a track, and not a guarantee for a given track. With a 3 dB error on a steady signal, the output is within 0.25 dB of the target after 10 s and within 0.05 dB after 30 s.

@@ -92,7 +92,7 @@ audioprofile -out-lufs -16 < input.raw > output.raw
 audioprofile -profile radio-hits -level -15 -out-lufs -16 < input.raw > output.raw
 ```
 
-- It works alone, with `-profile`, with `-amp` or with `-fx`. With a profile and `-level`, the starting gain is calibrated on the profile's offset; otherwise it starts at 0 dB and the correction does the work. On a 62 s track at −13.3 LUFS, with a target of −16, the integrated loudness of the output ends at −15.1 LUFS from an uncalibrated start (`-out-lufs -16` alone), and at −15.6 LUFS with `radio-hits` and `-level -13`: the shorter the track, the more the start counts.
+- It works alone, with `-profile`, with `-amp` or with `-fx`. With a profile and `-level`, the starting gain is calibrated on the profile's offset; otherwise it starts at 0 dB and the correction does the work. On a 62 s track at −13.3 LUFS, with a target of −16, the integrated loudness of the output ends at −15.5 LUFS from an uncalibrated start (`-out-lufs -16` alone), and at −15.8 LUFS with `radio-hits` and `-level -13`: the shorter the track, the more the start counts.
 - `-out-range 12` lets the correction go up to 12 dB from its starting gain (6 by default, 24 at most): widen it when the source is far from the target and the level of the files is not given. It is only used with `-out-lufs`.
 - The effects (`-fx`) come before it: it regulates what they produce. The output ceiling (`-ceiling`) comes after.
 - The value goes from −36 to −6 LUFS. `-out-lufs 0` is refused (0 would mean no regulation), as are `-target-lufs` and `-ab` with it: both already set the loudness.

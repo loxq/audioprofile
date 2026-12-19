@@ -69,7 +69,7 @@ const (
 	outLevelWindowSteps = 30    // measure window: 30 steps of 100 ms = 3 s, as the short-term loudness
 	outLevelMinSteps    = 10    // steps above the gate needed before the gain moves (1 s of signal)
 	outLevelGateLUFS    = -50.0 // steps under it are ignored
-	outLevelResponseS   = 8.0   // time constant of the correction, in seconds
+	outLevelResponseS   = 5.0   // time constant of the correction, in seconds (measured on 7 tracks: 8 s settled slower, 4 s moved the gain more)
 	outLevelRiseDBPerS  = 1.0   // fastest increase of the gain
 	outLevelFallDBPerS  = 2.0   // fastest decrease of the gain (a fall is safer than a rise)
 
