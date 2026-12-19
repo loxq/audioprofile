@@ -182,3 +182,95 @@ func TestTargetStartsFromTheOpenLoopGain(t *testing.T) {
 		t.Error("the first second must be identical to ApplyProfileAtLevel at the same level")
 	}
 }
+
+// noisyPCM returns seconds of a tone plus low-passed noise at any rate and channel count, at peak-free level dBFS (tone amplitude).
+func noisyPCM(seconds, rate, channels int, dBFS float64) []byte {
+	rng := rand.New(rand.NewSource(11))
+	frames := seconds * rate
+	b := make([]byte, 0, frames*channels*2)
+	lp := make([]float64, channels)
+	for i := 0; i < frames; i++ {
+		for c := 0; c < channels; c++ {
+			lp[c] += 0.15 * (rng.NormFloat64() - lp[c])
+			v := ampOf(dBFS) * (0.6*math.Sin(2*math.Pi*220*float64(i)/float64(rate)+float64(c)) + 0.4*lp[c])
+			s := int16(math.Max(-32768, math.Min(32767, math.Round(v))))
+			b = append(b, byte(uint16(s)), byte(uint16(s)>>8))
+		}
+	}
+	return b
+}
+
+// The regulation is written in steps of 100 ms of audio, not of samples: it reaches the target at the usual
+// sample rates (the 48 kHz of most encoders included), length preserved.
+func TestTargetAtOtherSampleRates(t *testing.T) {
+	const target = -20.0
+	for _, rate := range []int{22050, 48000, 96000} {
+		in := noisyPCM(90, rate, 2, -18)
+		m, err := MeasureLoudness(bytes.NewReader(in), rate, 2)
+		if err != nil || !m.Valid || m.IntegratedLUFS > target-1 || m.IntegratedLUFS < target-5 {
+			t.Fatalf("%d Hz: bad test signal (%v LUFS, %v)", rate, m.IntegratedLUFS, err)
+		}
+		out := readStream(t, ApplyProfileToTarget(bytes.NewReader(in), rate, 2, ProfileSettings{}, 1, 0, LevelTarget{LUFS: target}))
+		if len(out) != len(in) {
+			t.Fatalf("%d Hz: %d bytes out for %d in", rate, len(out), len(in))
+		}
+		tail := out[len(out)-20*rate*4:]
+		got, err := MeasureLoudness(bytes.NewReader(tail), rate, 2)
+		if err != nil || !got.Valid || math.Abs(got.IntegratedLUFS-target) > 0.4 {
+			t.Errorf("%d Hz: %.2f LUFS at the end, target %g (input %.2f)", rate, got.IntegratedLUFS, target, m.IntegratedLUFS)
+		}
+	}
+}
+
+// A change of track in the middle of the stream: the new, louder material is brought down toward the target
+// without a jump (about 1.4 dB/s at most here: the proportional law acts before the 2 dB/s cap).
+func TestTargetFollowsAChangeOfTrack(t *testing.T) {
+	const rate, target = 44100, -23.0
+	quiet := noisyPCM(40, rate, 2, -27)
+	loud := noisyPCM(80, rate, 2, -20) // about 7 LU louder
+	in := append(append([]byte{}, quiet...), loud...)
+	out := readStream(t, ApplyProfileToTarget(bytes.NewReader(in), rate, 2, ProfileSettings{}, 1, 0, LevelTarget{LUFS: target}))
+	if len(out) != len(in) {
+		t.Fatalf("%d bytes out for %d in", len(out), len(in))
+	}
+	// the gain applied, read second by second from the RMS ratio, falls by about 1.4 dB/s at most here, 2 dB/s being the cap (the margin is the measure noise)
+	rms := func(b []byte, sec int) float64 {
+		s := samples(b[sec*rate*4 : (sec+1)*rate*4])
+		var sum float64
+		for _, v := range s {
+			sum += float64(v) * float64(v)
+		}
+		return 10 * math.Log10(sum/float64(len(s))+1e-9)
+	}
+	prev := math.NaN()
+	for sec := 0; sec < 119; sec++ {
+		g := rms(out, sec) - rms(in, sec)
+		if !math.IsNaN(prev) && sec != 39 && sec != 40 && prev-g > 1.9 { // the second of the change itself mixes both tracks
+			t.Errorf("second %d: gain falls from %+.2f to %+.2f dB in 1 s", sec, prev, g)
+		}
+		prev = g
+	}
+	if got := tailLoudness(t, out, 2, 20); math.Abs(got-target) > 0.5 {
+		t.Errorf("%.2f LUFS at the end, target %g", got, target)
+	}
+}
+
+// With a profile, mono and six channels: length kept, byte-by-byte reading identical, peaks under the ceiling.
+func TestTargetProfileOnOtherChannelCounts(t *testing.T) {
+	for _, channels := range []int{1, 6} {
+		in := noisyPCM(12, 44100, channels, -20)
+		build := func(src io.Reader) io.Reader {
+			return ApplyProfileToTarget(src, 44100, channels, RadioHits.Settings(), 1, -18, LevelTarget{LUFS: -14})
+		}
+		want := readStream(t, build(bytes.NewReader(in)))
+		if len(want) != len(in) {
+			t.Fatalf("%d channels: %d bytes out for %d in", channels, len(want), len(in))
+		}
+		if got := readStream(t, build(iotest.OneByteReader(bytes.NewReader(in)))); !bytes.Equal(got, want) {
+			t.Errorf("%d channels: byte-by-byte reading differs from a single read", channels)
+		}
+		if p := peakOf(want); p > ceilingAmp(levelCeilingDB)+0.5 {
+			t.Errorf("%d channels: peak %g above the ceiling", channels, p)
+		}
+	}
+}
