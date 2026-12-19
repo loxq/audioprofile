@@ -163,3 +163,12 @@ func TestTunerCeiling(t *testing.T) {
 		t.Errorf("the original (bypass) must keep the ceiling: peak %g > %g", got, limitAt(-6))
 	}
 }
+
+// A ceiling out of bounds is refused once, by NewTuner, rather than on every Apply.
+func TestNewTunerRefusesBadCeiling(t *testing.T) {
+	for _, c := range []float64{3, -80, math.NaN()} {
+		if _, err := NewTuner(nil, Pipeline{Rate: 44100, Channels: 2, Intensity: 1, Ceiling: c}, audioprofile.NewSwitcher(bytes.NewReader(nil), 44100, 2, func(r io.Reader) io.Reader { return r })); err == nil {
+			t.Errorf("ceiling %g accepted", c)
+		}
+	}
+}

@@ -36,6 +36,9 @@ var (
 // NewTuner prepares the panel: the starting state is that of p (profile or amp, effects), with the values of cfg
 // (which may be nil). sw must be the Switcher whose starting chain is p.Build(cfg).
 func NewTuner(cfg *config.Config, p Pipeline, sw *audioprofile.Switcher) (*Tuner, error) {
+	if err := checkCeiling(p.Ceiling); err != nil { // fixed for the Tuner's life: checked once, not on every Apply
+		return nil, err
+	}
 	st := panel.State{Kind: panel.KindNone, Intensity: p.Intensity, Level: p.Level, FX: []panel.FX{}}
 	switch {
 	case p.Amp != "":
@@ -131,9 +134,6 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 		return nil, s, fmt.Errorf("intensity must be in [0, %g]", audioprofile.MaxIntensity)
 	}
 	if err := checkLevel(s.Level); err != nil {
-		return nil, s, err
-	}
-	if err := checkCeiling(t.pl.Ceiling); err != nil {
 		return nil, s, err
 	}
 	pl := t.pl

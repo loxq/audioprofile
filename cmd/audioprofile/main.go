@@ -49,7 +49,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		abSeconds  = fs.Float64("ab-seconds", 5, "with -ab: duration of each segment, in seconds")
 		abDelay    = fs.Float64("ab-delay", 0, "with -ab: delays the display of A / B by this number of seconds, to account for the player's buffer (ffplay reads about 1 s ahead)")
 		targetLUFS = fs.Float64("target-lufs", 0, "brings the integrated loudness of the output to this value (LUFS, from -70 to 0; -14: streaming, -23: EBU R128 broadcast), with a peak limiter (reads the whole stream before writing)")
-		ceiling    = fs.Float64("ceiling", 0, "sample peak ceiling in dBFS, from -40 to 0. With -target-lufs: that of the normalization (-1 if absent). Without: no peak of the chain exceeds it (margin before an mp3 encoding); absent or 0: no ceiling added")
+		ceiling    = fs.Float64("ceiling", 0, "sample peak ceiling in dBFS, from -40 to 0. With -target-lufs: that of the normalization (-1 if absent). Without: no peak of the chain exceeds it (margin before an mp3 encoding); absent: no ceiling added (0 is refused)")
 		loudness   = fs.Bool("loudness", false, "prints on the error output the loudness (EBU R128: integrated, range, peak) of the original and the processed signal")
 		rate       = fs.Int("rate", 44100, "sample rate in Hz (must match that of ffmpeg)")
 		channels   = fs.Int("channels", 2, "number of channels (must match that of ffmpeg)")
@@ -187,6 +187,9 @@ Options:
 	}
 	if set["ceiling"] && (math.IsNaN(*ceiling) || *ceiling < -40 || *ceiling > 0) {
 		return fmt.Errorf("-ceiling must be in [-40, 0] (got %g)", *ceiling)
+	}
+	if set["ceiling"] && *ceiling == 0 && !set["target-lufs"] {
+		return errors.New("-ceiling 0 does nothing without -target-lufs (0 means no ceiling): give a value from -40 to less than 0, or add -target-lufs")
 	}
 	if set["target-lufs"] {
 		if *ab {

@@ -548,6 +548,7 @@ func TestTargetLUFSFlagErrors(t *testing.T) {
 		{[]string{"-profile", "rock", "-target-lufs", "-14", "-ceiling", "-80"}, "-ceiling must be in [-40, 0]"},
 		{[]string{"-profile", "rock", "-ceiling", "3"}, "-ceiling must be in [-40, 0]"},
 		{[]string{"-profile", "rock", "-ceiling", "NaN"}, "-ceiling must be in [-40, 0]"},
+		{[]string{"-profile", "rock", "-ceiling", "0"}, "-ceiling 0 does nothing without -target-lufs"},
 		{[]string{"-profile", "rock", "-ab", "-target-lufs", "-14"}, "-target-lufs and -ab are mutually exclusive"},
 	} {
 		_, _, err := runCLI(t, in, tc.args...)
@@ -557,16 +558,12 @@ func TestTargetLUFSFlagErrors(t *testing.T) {
 	}
 }
 
-// -ceiling without -target-lufs caps the chain; absent or 0, nothing changes.
+// -ceiling without -target-lufs caps the chain; absent, nothing changes (an explicit 0 is refused, see the error table).
 func TestCeilingFlag(t *testing.T) {
 	in := music(16000, 16000)
 	free, _, err := runCLI(t, in, "-profile", "radio-hits")
 	if err != nil {
 		t.Fatal(err)
-	}
-	zero, _, _ := runCLI(t, in, "-profile", "radio-hits", "-ceiling", "0")
-	if zero != free {
-		t.Error("-ceiling 0 must not change anything")
 	}
 	capped, _, err := runCLI(t, in, "-profile", "radio-hits", "-ceiling", "-6")
 	if err != nil {

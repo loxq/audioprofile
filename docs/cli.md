@@ -88,7 +88,7 @@ audioprofile -profile radio-hits -level -15 -loudness < input.raw > output.raw
 audioprofile -profile radio-hits -ceiling -3 < input.raw > output.raw
 ```
 
-The limiter of a profile is lowered to this value (it keeps its own if it is lower), and a last limiter covers the rest. Absent or 0: no ceiling added. Under the ceiling, the signal is unchanged. With `-target-lufs`, `-ceiling` is the ceiling of the normalization, and `-1` if absent.
+The limiter of a profile is lowered to this value (it keeps its own if it is lower), and a last limiter covers the rest. Absent: no ceiling added (`-ceiling 0` without `-target-lufs` is refused, as it would do nothing). Under the ceiling, the signal is unchanged. With `-target-lufs`, `-ceiling` is the ceiling of the normalization, and `-1` if absent.
 
 ## Adding effects (`-fx`)
 
