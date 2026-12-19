@@ -25,7 +25,7 @@
 // [ApplyProfile] applies a predefined profile (Rock, Pop, Jazz, Tube, the radio profiles…) with an adjustable intensity.
 // [Profile.Settings] gives its full settings, which you can modify before applying them with [ApplyProfileSettings].
 // [ApplyProfileAtLevel] applies a profile to a source of known loudness (normalized files) and returns the stream at
-// that level.
+// that level. [ApplyProfileToTarget] does the same with a loudness regulated in a closed loop on a target in LUFS.
 // [TubeAmp] and its presets ([AmpClean], [AmpCrunch], [AmpLead]) simulate a tube amplifier.
 //
 // # The blocks

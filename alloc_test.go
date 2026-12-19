@@ -40,6 +40,7 @@ func TestStreamingDoesNotAllocate(t *testing.T) {
 		for name, r := range map[string]io.Reader{
 			"profil": ApplyProfile(src(), 44100, 2, p, 1),
 			"level":  ApplyProfileAtLevel(src(), 44100, 2, s, 1, -15),
+			"target": ApplyProfileToTarget(src(), 44100, 2, s, 1, -15, LevelTarget{LUFS: -12}),
 		} {
 			if n := allocsPerSecond(t, r); n > 0 {
 				t.Errorf("%s (%s): %g allocations per second of sound", p, name, n)

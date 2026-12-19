@@ -137,3 +137,49 @@ gain (−19 − level) ─▶ profile ─▶ gain (level + 19 − profile offset
 **Intensity.** The offset was measured at 1. At 0.5, it is halved and the error reaches ±2 LU; above 1 it is not increased and the output can deviate by nearly 4 LU (`tube` at 2).
 
 **Modified profile.** If you change its settings, measure again with a [`Meter`](measurement.md#continuous-measurement-meter) or the "Offset" column of the panel, and correct `LevelOffsetLU` (`level_offset` in the [settings file](tuning.md)). The amps are not compensated.
+
+## Steering the output level
+
+`ApplyProfileAtLevel` returns the source level thanks to an average offset per profile. When what you want is a **given loudness at the output** (for example −16 LUFS), whatever the track, `ApplyProfileToTarget` regulates it in a closed loop:
+
+```go
+type LevelTarget struct {
+	LUFS    float64
+	RangeDB float64
+}
+
+func ApplyProfileToTarget(src io.Reader, sampleRate, channels int, s ProfileSettings, intensity, levelLUFS float64, t LevelTarget) io.Reader
+```
+
+```go
+r := audioprofile.ApplyProfileToTarget(src, 44100, 2, audioprofile.RadioHits.Settings(), 1, -15, audioprofile.LevelTarget{LUFS: -16})
+```
+
+```
+gain (ReferenceLUFS − levelLUFS) → profile → controlled gain → limiter ─┬─▶ output
+                                                  ▲                     │
+                                                  └─ short-term loudness (K-weighted, 3 s)
+```
+
+- **Starting point**: the controlled gain starts at the open-loop value of `ApplyProfileAtLevel` (the offset of the profile, brought to `LUFS`). For the first second, the output is exactly that of `ApplyProfileAtLevel` at the same level.
+- **Correction**: the loudness of the output, measured after the limiter, is compared with the target; the gain moves toward the value that cancels the difference, with a time constant of 8 s, at most **1 dB per second upward and 2 dB downward**, along a ramp (never a jump). It is a trim, not a second AGC: nothing audible at the scale of a phrase.
+- **Range**: the gain stays within `RangeDB` of its starting value (6 dB if `RangeDB <= 0`, 24 at most). A source farther from `levelLUFS` than the range is not fully corrected.
+- **Silence and pauses**: what is under −50 LUFS is left out of the measure. Silence, a pause or a gap between two tracks neither lowers the measure nor makes the gain climb; the gain is held until 1 s of signal has been heard.
+- **The limiter has the last word**: the peaks stay under the ceiling (−1 dBFS, or that of the profile's limiter if lower). When the limiter eats more than 3 dB of loudness (energy before against energy after, over the 3 s window), the gain stops rising: a target above what the material can reach is approached, not forced through the limiter.
+- **No profile**: with empty settings or an intensity of 0, the profile is not applied but the loudness is still regulated. This is how to level a stream without coloring it. `levelLUFS` is then the source level (the starting gain brings it to the target), or 0 if unknown (starting gain 0 dB).
+- **No valid target** (NaN or ≥ 0): this is `ApplyProfileAtLevel`. `LUFS` is clamped to [`MinLevelLUFS`, `MaxLevelLUFS`].
+
+**What was measured.** The two longer tracks of `testdata/`, whole track, integrated loudness of the output (ITU-R BS.1770, as for `-loudness`), intensity 1, default range, `levelLUFS` set to the measured loudness of the track. In parentheses, the gap with the target.
+
+| Track | Target | no profile | `radio-hits` | `radio-natural` |
+|-------|--------|------------|--------------|-----------------|
+| `sample02` (−13.3 LUFS, LRA 8.7 LU) | −16 | −15.36 (+0.64) | −15.63 (+0.37) | −15.54 (+0.46) |
+| | −12 | −11.49 (+0.51) | −11.67 (+0.33) | −11.64 (+0.36) |
+| `sample03` (−7.7 LUFS, LRA 6.7 LU) | −16 | −15.76 (+0.24) | −15.82 (+0.18) | −15.75 (+0.25) |
+| | −12 | −11.83 (+0.17) | −11.85 (+0.15) | −11.81 (+0.19) |
+
+By comparison, `ApplyProfileAtLevel` given the same level lands +1.15 LU (`radio-hits`) and +0.59 LU (`radio-natural`) above the source on `sample02`, and −2.49 and −2.29 LU below it on `sample03`.
+
+The remaining gap is always positive. The loop holds the mean, in dB, of the short-term loudness, while the integrated loudness weighs the loud passages more: the more a track varies, the more the second reads above the first. This is consistent with a synthetic test (a swell of ±2 dB: +0.7 LU; steady signal: under 0.1 LU), but it was not isolated on the tracks. The correction time (about 30 s to settle within 0.05 LU on a 3 dB error) and the choice of the 3 s window are starting points, not tuned by ear.
+
+It is a short-term loudness held on the target, not the integrated loudness of a track, and not a guarantee for a given track.

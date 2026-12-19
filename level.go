@@ -65,3 +65,74 @@ func ApplyProfileAtLevel(src io.Reader, sampleRate, channels int, s ProfileSetti
 	c.then = &chain{bands: gainBands(out), limit: &LimiterSettings{CeilingDB: ceiling}}
 	return newChainReader(src, sampleRate, channels, c)
 }
+
+// LevelTarget is the output loudness that ApplyProfileToTarget steers toward.
+type LevelTarget struct {
+	LUFS    float64 // loudness to reach, clamped to [MinLevelLUFS, MaxLevelLUFS]. NaN or >= 0: no target
+	RangeDB float64 // the gain correction stays within ± RangeDB of its starting value, up to 24; <= 0 → 6
+}
+
+// ApplyProfileToTarget is ApplyProfileAtLevel with a loudness regulated in a closed loop: the stream comes out at
+// t.LUFS, and stays there when the programme changes (a quiet track, then a loud one).
+//
+//	gain (ReferenceLUFS − levelLUFS) → profile → controlled gain → limiter ─┬─▶ output
+//	                                                  ▲                     │
+//	                                                  └──── short-term loudness (K-weighted, 3 s)
+//
+// The controlled gain starts at the open-loop value of ApplyProfileAtLevel (the fixed offset of the profile, brought
+// to t.LUFS), then a slow correction takes out what that average does not know: the real loudness of the
+// output, measured after the limiter, is brought to the target by at most 1 dB per second upward and 2 dB downward,
+// with a time constant of 8 s. It never jumps, and it does nothing audible at the scale of a phrase: it is a
+// trim, not a second AGC.
+//
+//   - The measure ignores what is under −50 LUFS (silence, pauses, gaps between tracks): they do not make the gain
+//     climb. The gain is held until 1 s of signal has been heard.
+//   - The correction stays within t.RangeDB of the starting gain. A source far from levelLUFS (more than the range)
+//     is therefore not fully corrected: give the level of your files, or widen the range.
+//   - When the limiter reduces by more than 3 dB on average, the gain stops rising: a target above what the
+//     material can reach under the ceiling is approached, not forced through the limiter.
+//   - It is a short-term loudness (3 s) held on the target, not the integrated loudness of a track.
+//
+// levelLUFS is the loudness of the source, as for ApplyProfileAtLevel (0, NaN or a positive value: unknown, the profile
+// then receives the source as is and the starting gain is 0 dB). A profile that is empty or at intensity <= 0 is not
+// applied, but the loudness is still regulated: this is how to level a stream without coloring it. The output ceiling
+// is that of ApplyProfileAtLevel (−1 dBFS, or the profile's limiter if lower).
+//
+// With no valid target (NaN or >= 0), this is ApplyProfileAtLevel as is. sampleRate <= 0 returns the stream as is.
+func ApplyProfileToTarget(src io.Reader, sampleRate, channels int, s ProfileSettings, intensity, levelLUFS float64, t LevelTarget) io.Reader {
+	if math.IsNaN(t.LUFS) || t.LUFS >= 0 || sampleRate <= 0 {
+		return ApplyProfileAtLevel(src, sampleRate, channels, s, intensity, levelLUFS)
+	}
+	target := math.Max(MinLevelLUFS, math.Min(MaxLevelLUFS, t.LUFS))
+	known := !math.IsNaN(levelLUFS) && levelLUFS < 0
+	level := math.Max(MinLevelLUFS, math.Min(MaxLevelLUFS, levelLUFS))
+	ceiling := levelCeilingDB
+	if s.Limiter != nil {
+		ceiling = math.Min(ceiling, s.Limiter.CeilingDB)
+	}
+
+	var c chain
+	seed := 0.0
+	ctl := &outLevelSettings{TargetLUFS: target, RangeDB: t.RangeDB}
+	if s.active() && intensity > 0 {
+		intensity = math.Min(MaxIntensity, intensity)
+		c = s.chain(float64(sampleRate), intensity)
+		if known {
+			offset := s.LevelOffsetLU
+			if math.IsNaN(offset) {
+				offset = 0
+			}
+			c.bands = append(gainBands(ReferenceLUFS-level), c.bands...)
+			seed = target - ReferenceLUFS - offset*math.Min(intensity, 1)
+		}
+		ctl.SeedDB = seed
+		c.then = &chain{outLevel: ctl, limit: &LimiterSettings{CeilingDB: ceiling}}
+	} else {
+		if known {
+			seed = target - level // no profile: the plain gain from the source level to the target
+		}
+		ctl.SeedDB = seed
+		c = chain{outLevel: ctl, limit: &LimiterSettings{CeilingDB: ceiling}}
+	}
+	return newChainReader(src, sampleRate, channels, c)
+}

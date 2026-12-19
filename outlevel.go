@@ -43,11 +43,16 @@ type outLevel struct {
 	head   int                          // where the next step goes
 	filled int                          // steps in the ring (up to outLevelWindowSteps)
 
-	goalDB   float64 // gain reached at the end of the current ramp
-	gLin     float64 // gain applied to the current frame
-	ratio    float64 // per-frame multiplier of gLin during a ramp
-	ramp     int     // frames left in the ramp
-	holdRise bool    // when true, the gain does not go up (the limiter is already working hard)
+	goalDB float64 // gain reached at the end of the current ramp
+	gLin   float64 // gain applied to the current frame
+	ratio  float64 // per-frame multiplier of gLin during a ramp
+	ramp   int     // frames left in the ramp
+	forced bool    // blockRise(true): the gain does not go up
+
+	// energy before the limiter (what apply hands out) and after it (what observe sees), per step: their ratio is
+	// the loudness the limiter eats. Same window as the measure.
+	preAcc, postAcc   float64
+	preRing, postRing [outLevelWindowSteps]float64
 
 	gateEnergy float64 // energy of a step at the absolute gate
 }
@@ -66,6 +71,8 @@ const (
 	outLevelResponseS   = 8.0   // time constant of the correction, in seconds
 	outLevelRiseDBPerS  = 1.0   // fastest increase of the gain
 	outLevelFallDBPerS  = 2.0   // fastest decrease of the gain (a fall is safer than a rise)
+
+	outLevelMaxReductionDB = 3.0 // loudness the limiter eats, in dB, above which the gain stops rising
 
 	outLevelDefaultRangeDB = 6.0
 	outLevelMaxDB          = 24.0
@@ -122,6 +129,7 @@ func (l *outLevel) apply(frame []float64) {
 	}
 	for i := range frame {
 		frame[i] *= l.gLin
+		l.preAcc += frame[i] * frame[i]
 	}
 }
 
@@ -131,6 +139,7 @@ func (l *outLevel) observe(frame []float64) {
 	for ch := 0; ch < l.channels; ch++ {
 		z := l.hp[ch].process(l.shelf[ch].process(frame[ch] / 32768))
 		l.acc += z * z
+		l.postAcc += frame[ch] * frame[ch]
 	}
 	l.inHop++
 	if l.inHop == l.hop {
@@ -139,10 +148,8 @@ func (l *outLevel) observe(frame []float64) {
 	}
 }
 
-// blockRise forbids (true) or allows (false) the gain to go up. A chain sets it when its
-// limiter is already reducing the signal a lot: raising the gain would only push the signal into the limiter.
-// Lowering the gain stays possible.
-func (l *outLevel) blockRise(block bool) { l.holdRise = block }
+// blockRise forbids (true) or allows (false) the gain to go up, whatever the limiter does.
+func (l *outLevel) blockRise(block bool) { l.forced = block }
 
 // gainDB returns the gain, in dB, that the controller is steering to (the end of the current ramp).
 func (l *outLevel) gainDB() float64 { return l.goalDB }
@@ -162,19 +169,36 @@ func (l *outLevel) measure() (lufsValue float64, steps int) {
 	return lufs(sum / float64(steps)), steps
 }
 
+// limited reports whether the limiter eats more than outLevelMaxReductionDB of loudness over the window: the
+// energy that apply handed to it against the energy that came out. When it does, the gain stops going up, because
+// more gain would only push the signal further into the limiter (more distortion, little more loudness). Lowering
+// the gain stays possible. The comparison is by energy, not by mean gain: a limiter that clamps short loud peaks
+// is working hard even if its gain is 1 most of the time.
+func (l *outLevel) limited() bool {
+	var pre, post float64
+	for i := 0; i < l.filled; i++ {
+		pre += l.preRing[i]
+		post += l.postRing[i]
+	}
+	return post > 0 && 10*math.Log10(pre/post) > outLevelMaxReductionDB
+}
+
 // endStep takes in the energy of a finished step and plans the ramp of the next one.
 func (l *outLevel) endStep(energy float64) {
 	l.ring[l.head] = energy
+	l.preRing[l.head], l.postRing[l.head] = l.preAcc, l.postAcc
+	l.preAcc, l.postAcc = 0, 0
 	l.head = (l.head + 1) % outLevelWindowSteps
 	if l.filled < outLevelWindowSteps {
 		l.filled++
 	}
 
 	cur := 20 * math.Log10(l.gLin) // where the ramp stands, even if it did not finish
+	limited := l.limited()
 	if level, steps := l.measure(); steps >= outLevelMinSteps {
 		delta := (l.s.TargetLUFS - level) * l.stepS / outLevelResponseS
 		delta = math.Max(-outLevelFallDBPerS*l.stepS, math.Min(outLevelRiseDBPerS*l.stepS, delta))
-		if delta > 0 && l.holdRise {
+		if delta > 0 && (l.forced || limited) {
 			delta = 0
 		}
 		l.goalDB = math.Max(l.s.SeedDB-l.s.RangeDB, math.Min(l.s.SeedDB+l.s.RangeDB, l.goalDB+delta))

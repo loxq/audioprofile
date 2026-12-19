@@ -232,6 +232,21 @@ func ExampleBandsResponse() {
 	// Output: 6.0 dB at 1 kHz, 0.1 dB at 100 Hz
 }
 
+func ExampleApplyProfileToTarget() {
+	// a stream 3 LU under the wanted loudness, no profile (flat): the output is steered to −23 LUFS
+	in := tone(1000, 1642, 90, 2) // −26 LUFS
+	out, _ := io.ReadAll(audioprofile.ApplyProfileToTarget(bytes.NewReader(in), 44100, 2, audioprofile.ProfileSettings{}, 1, 0,
+		audioprofile.LevelTarget{LUFS: -23}))
+
+	last10s := out[len(out)-10*44100*2*2:] // 10 s of stereo s16le
+	l, _ := audioprofile.MeasureLoudness(bytes.NewReader(last10s), 44100, 2)
+	fmt.Println("same length:", len(out) == len(in))
+	fmt.Println("within 0.5 LU of the target:", math.Abs(l.IntegratedLUFS-(-23)) < 0.5)
+	// Output:
+	// same length: true
+	// within 0.5 LU of the target: true
+}
+
 func ExampleApplyProfileAtLevel() {
 	// files all normalized to −15 LUFS: we say so, and the output stays close to that level
 	in := tone(1000, 8000, 2, 2)

@@ -85,7 +85,7 @@ If `sampleRate <= 0`, the stream is returned as is. One filter state is kept per
 
 | Block | What it does |
 |-------|--------------|
-| [`ApplyProfile`](docs/profiles.md) | a **preset profile** (Rock, Pop, Jazz…, tube amp, **radio** profiles) with an adjustable intensity |
+| [`ApplyProfile`](docs/profiles.md), [`ApplyProfileToTarget`](docs/profiles.md#steering-the-output-level) | a **preset profile** (Rock, Pop, Jazz…, tube amp, **radio** profiles) with an adjustable intensity; the second one regulates the output loudness on a target in LUFS |
 | [`Equalizer`](docs/blocks.md#parametric-equalizer), `HighPassFilter`, `LowPassFilter`, `NotchFilter` | parametric equalizer with free bands, Butterworth filters, notch |
 | [`BassBoost`, `MidBoost`, `TrebleBoost`](docs/blocks.md#single-band-presets) | single-band presets, set by a single intensity |
 | [`Compressor`](docs/blocks.md#compressor), [`ParallelCompressor`](docs/blocks.md#parallel-compression), [`MultibandCompressor`](docs/blocks.md#multiband-compressor) | dynamics compression: simple, parallel, per band |

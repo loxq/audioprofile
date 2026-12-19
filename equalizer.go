@@ -96,6 +96,10 @@ type chain struct {
 	stereo *stereoSettings     // stereo widener (nil = none)
 	limit  *LimiterSettings    // peak limiter, last stage (nil = none)
 
+	// outLevel steers the loudness of the output of this chain (nil = none): its gain is applied just before
+	// the limiter, and it measures what comes out of the limiter.
+	outLevel *outLevelSettings
+
 	// effects: frame-by-frame effects (transient shaper, reverb…),
 	// applied in order after the widener and before the limiter.
 	effects []effectSpec
@@ -149,10 +153,14 @@ func newChainReader(src io.Reader, sampleRate, channels int, c chain) io.Reader 
 	var wid *widener
 	var mb *multiband
 	var lim *limiter
+	var lvl *outLevel
 	var fx []frameStage
 	fxLatency := 0
 	if sampleRate > 0 {
 		lim = newLimiter(float64(sampleRate), channels, c.limit)
+		if c.outLevel != nil {
+			lvl = newOutLevel(float64(sampleRate), channels, *c.outLevel)
+		}
 		wid = newWidener(float64(sampleRate), channels, c.stereo)
 		mb = newMultiband(float64(sampleRate), channels, c.multi)
 		for _, e := range c.effects {
@@ -165,8 +173,8 @@ func newChainReader(src io.Reader, sampleRate, channels int, c chain) io.Reader 
 		}
 	}
 	r := &reader{
-		src: src, channels: channels, sat: sats, comp: cmp, multi: mb, wid: wid, lim: lim, fx: fx, skip: fxLatency, fxLatency: fxLatency,
-		passthru: len(coefs) == 0 && sats == nil && cmp == nil && mb == nil && len(post) == 0 && wid == nil && lim == nil && len(fx) == 0 && next == nil,
+		src: src, channels: channels, sat: sats, comp: cmp, multi: mb, wid: wid, lim: lim, lvl: lvl, fx: fx, skip: fxLatency, fxLatency: fxLatency,
+		passthru: len(coefs) == 0 && sats == nil && cmp == nil && mb == nil && len(post) == 0 && wid == nil && lim == nil && lvl == nil && len(fx) == 0 && next == nil,
 		next:     next,
 		frame:    make([]float64, channels),
 	}
@@ -326,6 +334,7 @@ type reader struct {
 	post      [][]biquad   // post[channel][filter]: filters applied after the saturation
 	wid       *widener     // stereo widener, after the final filters (may be nil)
 	lim       *limiter     // look-ahead limiter, last stage (may be nil)
+	lvl       *outLevel    // output-level controller: gain before the limiter, measure after it (may be nil)
 	fx        []frameStage // frame-by-frame effects, after the widener and before the limiter
 	skip      int          // effect output frames still to discard (their latency), before the limiter
 	fxLatency int          // total latency of the effects, in frames
@@ -452,10 +461,16 @@ func (r *reader) run(out []byte) []byte {
 		r.skip--
 		return out
 	}
+	if r.lvl != nil {
+		r.lvl.apply(r.frame)
+	}
 	if r.lim != nil {
 		if !r.lim.apply(r.frame) {
 			return out
 		}
+	}
+	if r.lvl != nil {
+		r.lvl.observe(r.frame)
 	}
 	for ch := 0; ch < r.channels; ch++ {
 		y := r.frame[ch]
