@@ -162,4 +162,12 @@ func TestLevelState(t *testing.T) {
 	if g := mustOutLevel(t, 2, outLevelSettings{TargetLUFS: -20, SeedDB: 1, RangeDB: 6, State: &st}).gainDB(); g != -5 {
 		t.Errorf("correction −10 dB, range 6: gain %v, want −5 (seed 1 − 6)", g)
 	}
+	// Reset puts it back to zero: the next controller starts from its seed
+	st.Reset()
+	if st.CorrectionDB() != 0 {
+		t.Errorf("after Reset: %v, want 0", st.CorrectionDB())
+	}
+	if g := mustOutLevel(t, 2, outLevelSettings{TargetLUFS: -20, SeedDB: 1, State: &st}).gainDB(); g != 1 {
+		t.Errorf("after Reset: gain %v, want the seed 1", g)
+	}
 }

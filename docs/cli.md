@@ -96,7 +96,7 @@ audioprofile -profile radio-hits -level -15 -out-lufs -16 < input.raw > output.r
 - `-out-range 12` lets the correction go up to 12 dB from its starting gain (6 by default, 24 at most): widen it when the source is far from the target and the level of the files is not given. It is only used with `-out-lufs`.
 - The effects (`-fx`) come before it: it regulates what they produce. The output ceiling (`-ceiling`) comes after.
 - The value goes from −36 to −6 LUFS. `-out-lufs 0` is refused (0 would mean no regulation), as are `-target-lufs` and `-ab` with it: both already set the loudness.
-- With `-serve`, the panel keeps the regulation when you change the settings, and "Original" is not regulated. The panel does not show or edit the target yet: it stays the one of the command line, and "Export" reminds it.
+- With `-serve`, the panel keeps the regulation when you change the settings, and "Original" is not regulated. The page has an "Output loudness" selector (off or a target, and its range) that starts at the command-line values, shows the correction applied, and "Export" reminds the target.
 
 ## Capping the output (`-ceiling`)
 

@@ -75,8 +75,8 @@ const (
 
 	outLevelMaxReductionDB = 3.0 // loudness the limiter eats, in dB, above which the gain stops rising
 
-	outLevelDefaultRangeDB = 6.0
-	outLevelMaxDB          = 24.0
+	outLevelDefaultRangeDB = DefaultLevelRangeDB
+	outLevelMaxDB          = MaxLevelRangeDB
 	outLevelMinTargetLUFS  = -70.0
 )
 

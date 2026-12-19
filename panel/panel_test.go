@@ -251,3 +251,42 @@ func TestPageHasTheMeters(t *testing.T) {
 		}
 	}
 }
+
+// The schema offers the regulation's targets and ranges, and the page wires them to the state.
+func TestSchemaAndPageCarryTheRegulation(t *testing.T) {
+	h := Handler(&fake{})
+	var sc Schema
+	if err := json.Unmarshal(do(h, "GET", "/api/schema", "", nil).Body.Bytes(), &sc); err != nil {
+		t.Fatal(err)
+	}
+	if len(sc.OutputLevels) == 0 || len(sc.OutputRanges) == 0 || sc.OutputRangeDefault <= 0 {
+		t.Fatalf("schema without regulation choices: %v %v %v", sc.OutputLevels, sc.OutputRanges, sc.OutputRangeDefault)
+	}
+	for _, l := range sc.OutputLevels {
+		if l >= 0 {
+			t.Errorf("target %v LUFS is not negative", l)
+		}
+	}
+	body := do(h, "GET", "/", "", nil).Body.String()
+	for _, want := range []string{`id="out-lufs"`, `id="out-range"`, `id="reg"`, "outputLevels", "outputRangeDefault", "f.regulation", "state.outputLufs"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%q missing from the page", want)
+		}
+	}
+}
+
+// The state and the meter frame carry the regulation through JSON; a frame without it omits the field.
+func TestRegulationJSON(t *testing.T) {
+	var st State
+	if err := json.Unmarshal([]byte(`{"kind":"none","fx":[],"outputLufs":-16,"outputRange":9}`), &st); err != nil || st.OutputLUFS != -16 || st.OutputRange != 9 {
+		t.Errorf("%v %+v", err, st)
+	}
+	b, _ := json.Marshal(MeterFrame{Regulation: &Regulation{CorrectionDB: -1.5, RangeDB: 6}})
+	if !strings.Contains(string(b), `"regulation":{"correctionDb":-1.5,"rangeDb":6}`) {
+		t.Errorf("frame: %s", b)
+	}
+	b, _ = json.Marshal(MeterFrame{})
+	if strings.Contains(string(b), "regulation") {
+		t.Errorf("empty frame mentions the regulation: %s", b)
+	}
+}

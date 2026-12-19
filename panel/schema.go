@@ -36,21 +36,27 @@ type FXSchema struct {
 // Schema is everything the page needs to know to build its sliders. NewSchema fills in what is specific
 // to profiles and amps; the host adds the effects and the names (FX, Profiles, Amps).
 type Schema struct {
-	Rate        int        `json:"rate"`
-	Channels    int        `json:"channels"`
-	Intensity   Field      `json:"intensity"`
-	Width       Field      `json:"width"`
-	LevelOffset Field      `json:"levelOffset"`
-	Levels      []float64  `json:"levels"`    // proposed source levels (LUFS); the page also keeps the level in place
-	BandTypes   []string   `json:"bandTypes"` // in the order of the selector
-	Band        []Field    `json:"band"`
-	Compressor  []Field    `json:"compressor"`
-	Saturation  []Field    `json:"saturation"`
-	Limiter     []Field    `json:"limiter"`
-	Amp         []Field    `json:"amp"`
-	FX          []FXSchema `json:"fx"`
-	Profiles    []string   `json:"profiles"`
-	Amps        []string   `json:"amps"`
+	Rate        int       `json:"rate"`
+	Channels    int       `json:"channels"`
+	Intensity   Field     `json:"intensity"`
+	Width       Field     `json:"width"`
+	LevelOffset Field     `json:"levelOffset"`
+	Levels      []float64 `json:"levels"` // proposed source levels (LUFS); the page also keeps the level in place
+	// OutputLevels and OutputRanges are the proposed output loudness targets (LUFS) and correction ranges (dB); the page
+	// also keeps the value in place. The server judges what it receives.
+	OutputLevels []float64 `json:"outputLevels"`
+	OutputRanges []float64 `json:"outputRanges"`
+	// OutputRangeDefault is the range that applies when the state says 0.
+	OutputRangeDefault float64    `json:"outputRangeDefault"`
+	BandTypes          []string   `json:"bandTypes"` // in the order of the selector
+	Band               []Field    `json:"band"`
+	Compressor         []Field    `json:"compressor"`
+	Saturation         []Field    `json:"saturation"`
+	Limiter            []Field    `json:"limiter"`
+	Amp                []Field    `json:"amp"`
+	FX                 []FXSchema `json:"fx"`
+	Profiles           []string   `json:"profiles"`
+	Amps               []string   `json:"amps"`
 	// MeterFreqs: center frequencies (Hz) of the spectrum bands of MeterFrame; empty if the Backend does not measure, and
 	// the page then does not show the meters.
 	MeterFreqs []float64 `json:"meterFreqs,omitempty"`
@@ -92,6 +98,9 @@ func NewSchema(rate, channels int) Schema {
 	s.Width = NumField("width", "Stereo width", "×", 0, audioprofile.MaxWidth, 1, false, false)
 	s.LevelOffset = NumField("levelOffset", "Compensated offset", "LU", -12, 12, 0, false, false)
 	s.Levels = []float64{-11, -15, -19}
+	s.OutputLevels = []float64{-23, -18, -16, -14, -12}
+	s.OutputRanges = []float64{3, 6, 9, 12, 18, 24}
+	s.OutputRangeDefault = audioprofile.DefaultLevelRangeDB
 	s.BandTypes = []string{"lowshelf", "peaking", "highshelf", "highpass", "lowpass", "notch", "gain"}
 	s.Band = []Field{
 		NumField("freq", "Frequency", "Hz", 20, fmax, 1000, true, false),

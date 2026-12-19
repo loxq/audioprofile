@@ -61,16 +61,13 @@ type Pipeline struct {
 	LevelState *audioprofile.LevelState
 }
 
-// maxOutputRangeDB bounds OutputRangeDB.
-const maxOutputRangeDB = 24.0
-
 // checkOutputLevel checks the output loudness target (0: none) and the range of its correction.
 func checkOutputLevel(lufs, rangeDB float64) error {
 	if lufs != 0 && !(lufs >= audioprofile.MinLevelLUFS && lufs <= audioprofile.MaxLevelLUFS) {
 		return fmt.Errorf("output loudness: 0 (none) or in [%g, %g] LUFS (got %g)", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS, lufs)
 	}
-	if math.IsNaN(rangeDB) || rangeDB > maxOutputRangeDB {
-		return fmt.Errorf("output loudness range: at most %g dB, 0 for the default (got %g)", maxOutputRangeDB, rangeDB)
+	if math.IsNaN(rangeDB) || rangeDB > audioprofile.MaxLevelRangeDB {
+		return fmt.Errorf("output loudness range: at most %g dB, 0 for the default (got %g)", audioprofile.MaxLevelRangeDB, rangeDB)
 	}
 	return nil
 }

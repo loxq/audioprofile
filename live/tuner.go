@@ -39,10 +39,13 @@ func NewTuner(cfg *config.Config, p Pipeline, sw *audioprofile.Switcher) (*Tuner
 	if err := checkCeiling(p.Ceiling); err != nil { // fixed for the Tuner's life: checked once, not on every Apply
 		return nil, err
 	}
-	if err := checkOutputLevel(p.OutputLUFS, p.OutputRangeDB); err != nil { // same: not editable in the page
+	if err := checkOutputLevel(p.OutputLUFS, p.OutputRangeDB); err != nil {
 		return nil, err
 	}
-	st := panel.State{Kind: panel.KindNone, Intensity: p.Intensity, Level: p.Level, FX: []panel.FX{}}
+	if p.LevelState == nil { // the page can switch the regulation on: the chains it builds share one state
+		p.LevelState = &audioprofile.LevelState{}
+	}
+	st := panel.State{Kind: panel.KindNone, Intensity: p.Intensity, Level: p.Level, OutputLUFS: p.OutputLUFS, OutputRange: p.OutputRangeDB, FX: []panel.FX{}}
 	switch {
 	case p.Amp != "":
 		s, ok := cfg.Amp(p.Amp)
@@ -99,6 +102,13 @@ func (t *Tuner) Meters() (panel.MeterFrame, bool) {
 		return panel.MeterFrame{}, false
 	}
 	frame := panel.MeterFrame{In: meterSide(in.Snapshot()), Out: meterSide(out.Snapshot())}
+	if st := t.State(); st.OutputLUFS != 0 && !st.Bypass { // the original is not regulated
+		rng := st.OutputRange
+		if rng <= 0 {
+			rng = audioprofile.DefaultLevelRangeDB
+		}
+		frame.Regulation = &panel.Regulation{CorrectionDB: t.pl.LevelState.CorrectionDB(), RangeDB: rng}
+	}
 	if st := t.State(); st.Kind == panel.KindProfile && !st.Bypass && st.Profile != nil {
 		if ps, err := st.Profile.Settings(); err == nil {
 			frame.Curve = ps.EQResponse(t.pl.Rate, st.Intensity, in.SpectrumFreqs())
@@ -139,8 +149,12 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 	if err := checkLevel(s.Level); err != nil {
 		return nil, s, err
 	}
+	if err := checkOutputLevel(s.OutputLUFS, s.OutputRange); err != nil {
+		return nil, s, err
+	}
 	pl := t.pl
 	pl.Level = s.Level
+	pl.OutputLUFS, pl.OutputRangeDB = s.OutputLUFS, s.OutputRange
 	pl.Intensity, pl.Profile, pl.Amp, pl.Cabinet = s.Intensity, "", "", false
 	var ps audioprofile.ProfileSettings
 	var as audioprofile.TubeAmpSettings
@@ -204,6 +218,9 @@ func (t *Tuner) Apply(s panel.State) error {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.state.OutputLUFS == 0 && canon.OutputLUFS != 0 {
+		t.pl.LevelState.Reset() // switched on again: a correction made for other material must not come back
+	}
 	t.sw.Swap(process)
 	t.state = canon
 	return nil
@@ -263,10 +280,10 @@ func (t *Tuner) Export() (string, error) {
 	if s.Kind == panel.KindProfile && s.Level != 0 {
 		args = append(args, "-level", fmt.Sprint(s.Level))
 	}
-	if t.pl.OutputLUFS != 0 {
-		args = append(args, "-out-lufs", fmt.Sprint(t.pl.OutputLUFS))
-		if t.pl.OutputRangeDB > 0 {
-			args = append(args, "-out-range", fmt.Sprint(t.pl.OutputRangeDB))
+	if s.OutputLUFS != 0 {
+		args = append(args, "-out-lufs", fmt.Sprint(s.OutputLUFS))
+		if s.OutputRange > 0 {
+			args = append(args, "-out-range", fmt.Sprint(s.OutputRange))
 		}
 	}
 	if t.pl.Ceiling != 0 {

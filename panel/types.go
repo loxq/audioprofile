@@ -90,14 +90,18 @@ const (
 
 // State is everything the page tunes.
 type State struct {
-	Kind      string   `json:"kind"` // KindProfile, KindAmp or KindNone
-	Name      string   `json:"name"`
-	Intensity float64  `json:"intensity"`
-	Bypass    bool     `json:"bypass"` // true: the original, for comparison
-	Level     float64  `json:"level"`  // loudness of the source (LUFS) to find again at the output; 0: unknown
-	Profile   *Profile `json:"profile,omitempty"`
-	Amp       *Amp     `json:"amp,omitempty"`
-	FX        []FX     `json:"fx"`
+	Kind      string  `json:"kind"` // KindProfile, KindAmp or KindNone
+	Name      string  `json:"name"`
+	Intensity float64 `json:"intensity"`
+	Bypass    bool    `json:"bypass"` // true: the original, for comparison
+	Level     float64 `json:"level"`  // loudness of the source (LUFS) to find again at the output; 0: unknown
+	// OutputLUFS is the output loudness regulated in a closed loop (LUFS); 0: no regulation. OutputRange bounds its
+	// correction around the starting gain, in dB; 0: the default.
+	OutputLUFS  float64  `json:"outputLufs"`
+	OutputRange float64  `json:"outputRange"`
+	Profile     *Profile `json:"profile,omitempty"`
+	Amp         *Amp     `json:"amp,omitempty"`
+	FX          []FX     `json:"fx"`
 }
 
 // CompFrom converts a library compressor.
@@ -207,4 +211,13 @@ type MeterFrame struct {
 	// Curve is the gain (dB) of the equalizer in force at each frequency of Schema.MeterFreqs, to draw over the spectrum;
 	// empty when there is none (amp, no processing, original).
 	Curve []float64 `json:"curve,omitempty"`
+	// Regulation describes the output-loudness regulation in force; nil when there is none (not set, or the original).
+	Regulation *Regulation `json:"regulation,omitempty"`
+}
+
+// Regulation is what the output-loudness regulation is doing: the gain it has added to its starting gain, and the
+// limit of that correction. When |CorrectionDB| reaches RangeDB, the regulation is at its limit and cannot do more.
+type Regulation struct {
+	CorrectionDB float64 `json:"correctionDb"` // dB added to the starting gain (negative: lowered)
+	RangeDB      float64 `json:"rangeDb"`      // the correction stays within ± this many dB
 }

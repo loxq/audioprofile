@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/loxq/audioprofile"
+	"github.com/loxq/audioprofile/panel"
 )
 
 // toneDB returns seconds of a stereo 1 kHz sine at 44.1 kHz whose peak level is db dBFS: its loudness is db LUFS
@@ -164,5 +165,96 @@ func TestTunerExportMentionsTheRegulation(t *testing.T) {
 	tn, _ = newTestTuner(t, nil, p, toneDB(-20, 1))
 	if out, _ := tn.Export(); strings.Contains(out, "-out-") {
 		t.Errorf("export mentions a regulation that is not on:\n%s", out)
+	}
+}
+
+// The page switches the regulation on and off: the target and the range travel in the state, the loop reaches the target,
+// the measurements say what it is doing, and switching it off and on again starts from nothing.
+func TestTunerPanelDrivesTheRegulation(t *testing.T) {
+	tuner, out := meteredTuner(t, Pipeline{Profile: "flat"}, toneDB(-28, 300))
+	levelOf(t, out, 5)
+	if f, _ := tuner.Meters(); f.Regulation != nil {
+		t.Fatalf("no regulation requested, the frame says %+v", f.Regulation)
+	}
+
+	s := tuner.State()
+	s.OutputLUFS, s.OutputRange = -23, 8
+	if err := tuner.Apply(s); err != nil {
+		t.Fatal(err)
+	}
+	if got := tuner.State(); got.OutputLUFS != -23 || got.OutputRange != 8 {
+		t.Errorf("state: %+v", got)
+	}
+	levelOf(t, out, 60)
+	if got := levelOf(t, out, 1); math.Abs(got-(-23)) > 0.3 {
+		t.Errorf("%.2f dBFS after 60 s, target −23", got)
+	}
+	f, ok := tuner.Meters()
+	if !ok || f.Regulation == nil {
+		t.Fatalf("no regulation in the frame: %+v", f)
+	}
+	if r := f.Regulation; math.Abs(r.CorrectionDB-5) > 0.4 || r.RangeDB != 8 {
+		t.Errorf("regulation %+v, want a correction of about +5 dB within ±8", r)
+	}
+
+	// the original is not regulated, and the frame says so
+	s.Bypass = true
+	if err := tuner.Apply(s); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := tuner.Meters(); f.Regulation != nil {
+		t.Errorf("original: the frame must not show a regulation: %+v", f.Regulation)
+	}
+	s.Bypass = false
+
+	// off, then on again: the correction of the previous run does not come back
+	s.OutputLUFS = 0
+	if err := tuner.Apply(s); err != nil {
+		t.Fatal(err)
+	}
+	s.OutputLUFS = -23
+	if err := tuner.Apply(s); err != nil {
+		t.Fatal(err)
+	}
+	if c := tuner.pl.LevelState.CorrectionDB(); c != 0 {
+		t.Errorf("correction %+.2f dB right after switching on again, want 0", c)
+	}
+}
+
+func TestTunerRefusesABadRegulation(t *testing.T) {
+	tuner, _ := newTestTuner(t, nil, Pipeline{Profile: "flat"}, toneDB(-28, 2))
+	before := tuner.State()
+	for name, mod := range map[string]func(*panel.State){
+		"too loud":       func(s *panel.State) { s.OutputLUFS = 5 },
+		"too quiet":      func(s *panel.State) { s.OutputLUFS = -50 },
+		"range too wide": func(s *panel.State) { s.OutputLUFS, s.OutputRange = -16, 30 },
+	} {
+		s := before
+		mod(&s)
+		if err := tuner.Apply(s); err == nil || !strings.Contains(err.Error(), "output loudness") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if got := tuner.State(); got.OutputLUFS != before.OutputLUFS {
+		t.Errorf("a refused state must change nothing: %+v", got)
+	}
+}
+
+// The schema offers targets and ranges, all of which the server accepts.
+func TestTunerSchemaOffersValidTargets(t *testing.T) {
+	tuner, _ := newTestTuner(t, nil, Pipeline{Profile: "flat"}, toneDB(-28, 2))
+	sc := tuner.Schema()
+	if len(sc.OutputLevels) == 0 || len(sc.OutputRanges) == 0 {
+		t.Fatalf("schema: %v %v", sc.OutputLevels, sc.OutputRanges)
+	}
+	for _, l := range sc.OutputLevels {
+		if err := checkOutputLevel(l, 0); err != nil {
+			t.Errorf("proposed target %g: %v", l, err)
+		}
+	}
+	for _, r := range sc.OutputRanges {
+		if err := checkOutputLevel(-16, r); err != nil {
+			t.Errorf("proposed range %g: %v", r, err)
+		}
 	}
 }

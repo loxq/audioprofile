@@ -74,6 +74,8 @@ dialog pre { white-space: pre-wrap; background: var(--bg); padding: 10px; border
 #lufs td { text-align: right; padding: 1px 0 1px 8px; }
 #lufs td:first-child { text-align: left; padding-left: 0; color: var(--muted); }
 #lufs .delta { color: var(--eq); }
+#lufs #reg { font-size: 12.5px; margin-top: 6px; color: var(--muted); }
+#lufs #reg.limit { color: var(--warn); }
 #meters .stale canvas, #meters.stale canvas { opacity: .45; }
 @media (max-width: 640px) { #meters .mgrid { grid-template-columns: 1fr; } #lufs { grid-column: 1; } }
 </style>
@@ -87,6 +89,8 @@ dialog pre { white-space: pre-wrap; background: var(--bg); padding: 10px; border
   </label>
   <label id="intensity-wrap">Intensity <input id="intensity" type="range"> <output id="intensity-out"></output></label>
   <label id="level-wrap" title="Loudness of the source files, to be found again at the output">Source level <select id="level"></select></label>
+  <label id="out-wrap" title="Holds the loudness of the output on this value, whatever the track: a slow gain correction measured after the limiter, at most 1 dB per second up and 2 down. With a profile, set “Source level” too for a calibrated start.">Output loudness <select id="out-lufs"></select></label>
+  <label id="out-range-wrap" title="The correction stays within this many dB of its starting gain">± <select id="out-range"></select> dB</label>
   <label title="Bypasses all processing. To compare at a similar level with a profile, set “Source level” to that of your files; the remaining gap can be read in the “Delta” column of the measurements."><input id="bypass" type="checkbox"> Original (A/B)</label>
   <span id="ab-hint" class="muted" hidden>A/B at different levels: set “Source level”</span>
   <span class="spacer"></span>
@@ -109,6 +113,7 @@ dialog pre { white-space: pre-wrap; background: var(--bg); padding: 10px; border
         <tr><td>Short-term</td><td id="lufs-in-s">—</td><td id="lufs-out-s">—</td><td id="lufs-d-s" class="delta">—</td></tr>
       </table>
       <div class="muted" style="font-size:12px;margin-top:4px">LUFS · delta in LU (output − input)</div>
+      <div id="reg" hidden></div>
     </div>
   </div>
 </section>
@@ -290,6 +295,14 @@ function render() {
   $("#level").replaceChildren(h("option", { value: 0, selected: !state.level }, "unknown"),
     ...levels.map((l) => h("option", { value: l, selected: l === state.level }, l + " LUFS")));
   $("#level-wrap").hidden = state.kind !== "profile";
+  const outs = schema.outputLevels.slice();
+  if (state.outputLufs && !outs.includes(state.outputLufs)) outs.push(state.outputLufs);
+  $("#out-lufs").replaceChildren(h("option", { value: 0, selected: !state.outputLufs }, "off"),
+    ...outs.map((l) => h("option", { value: l, selected: l === state.outputLufs }, l + " LUFS")));
+  const rng = state.outputRange || schema.outputRangeDefault, ranges = schema.outputRanges.slice();
+  if (!ranges.includes(rng)) ranges.push(rng);
+  $("#out-range").replaceChildren(...ranges.map((r) => h("option", { value: r, selected: r === rng }, String(r))));
+  $("#out-range-wrap").hidden = !state.outputLufs;
   $("#ab-hint").hidden = state.kind !== "profile" || !!state.level;
   const main = $("#main");
   const sections = [];
@@ -379,6 +392,14 @@ function updateLUFS(f) {
   $("#lufs-in-m").textContent = fmtLUFS(f.in.momentary); $("#lufs-out-m").textContent = fmtLUFS(f.out.momentary);
   $("#lufs-in-s").textContent = fmtLUFS(f.in.shortTerm); $("#lufs-out-s").textContent = fmtLUFS(f.out.shortTerm);
   $("#lufs-d-m").textContent = fmtDelta(f.in.momentary, f.out.momentary); $("#lufs-d-s").textContent = fmtDelta(f.in.shortTerm, f.out.shortTerm);
+  // the regulation: the gain it has added to its starting gain, and its limit
+  const reg = $("#reg"), r = f.regulation;
+  reg.hidden = !r;
+  if (r) {
+    const atLimit = Math.abs(r.correctionDb) >= r.rangeDb - 0.05;
+    reg.classList.toggle("limit", atLimit);
+    reg.textContent = "Regulation: " + (r.correctionDb >= 0 ? "+" : "−") + Math.abs(r.correctionDb).toFixed(1) + " dB of ±" + r.rangeDb + " dB" + (atLimit ? " — at its limit" : "");
+  }
 }
 
 function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888"; }
@@ -479,6 +500,8 @@ async function init() {
   const inten = $("#intensity"); inten.min = I.min; inten.max = I.max; inten.step = 0.01;
   inten.addEventListener("input", () => { state.intensity = +inten.value; $("#intensity-out").textContent = fmt(state.intensity); schedule(); });
   $("#level").addEventListener("change", (e) => { state.level = +e.target.value; $("#ab-hint").hidden = !!state.level; schedule(); });
+  $("#out-lufs").addEventListener("change", (e) => { state.outputLufs = +e.target.value; $("#out-range-wrap").hidden = !state.outputLufs; schedule(); });
+  $("#out-range").addEventListener("change", (e) => { state.outputRange = +e.target.value; schedule(); });
   $("#bypass").addEventListener("change", (e) => { state.bypass = e.target.checked; schedule(); });
   $("#kind").addEventListener("change", async (e) => {
     state.kind = e.target.value; state.profile = null; state.amp = null;

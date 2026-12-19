@@ -16,6 +16,11 @@ const (
 	MaxLevelLUFS = -6.0
 
 	levelCeilingDB = -1.0 // ceiling of the final limiter
+
+	// DefaultLevelRangeDB is the range of the correction of ApplyProfileToTarget when LevelTarget.RangeDB is <= 0, and
+	// MaxLevelRangeDB its upper bound.
+	DefaultLevelRangeDB = 6.0
+	MaxLevelRangeDB     = 24.0
 )
 
 // profileLevelOffset gives, for each profile, the loudness offset (output − input, in LU) measured at intensity 1 on
@@ -89,6 +94,10 @@ type LevelState struct{ bits atomic.Uint64 }
 func (s *LevelState) CorrectionDB() float64 { return math.Float64frombits(s.bits.Load()) }
 
 func (s *LevelState) set(db float64) { s.bits.Store(math.Float64bits(db)) }
+
+// Reset forgets the correction: the next chain built with this state starts from its starting gain. Call it when the
+// regulation is switched off and on again, so that a correction made for other material does not come back.
+func (s *LevelState) Reset() { s.set(0) }
 
 // ApplyProfileToTarget is ApplyProfileAtLevel with a loudness regulated in a closed loop: the stream comes out at
 // t.LUFS, and stays there when the programme changes (a quiet track, then a loud one).
