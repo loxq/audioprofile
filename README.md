@@ -4,7 +4,7 @@
 
 Everything happens **on the fly** on `io.Reader`s: you plug in a PCM stream, you get another `io.Reader` back, without loading the file in memory. The blocks chain together.
 
-[![The audioprofile tuning panel tuning the radio-hits profile: VU meters, loudness and before / after spectrum ("Source level" at −15 LUFS, the output stays within about 1 LU of the input) with the equalizer curve dotted, then the sliders for the bands, the compressor, the limiter and the stereo width](docs/audioprofile-web.png)](docs/tuning.md#tuning-panel--serve)
+[![The audioprofile tuning panel tuning the radio-hits profile: VU meters, loudness and before / after spectrum ("Source level" at −15 LUFS, "Output loudness" held at −16 LUFS, with the correction the regulation applies shown under the loudness table) with the equalizer curve dotted, then the sliders for the bands, the compressor, the limiter and the stereo width](docs/audioprofile-web.png)](docs/tuning.md#tuning-panel--serve)
 
 *The tuning panel (`-serve`) during playback, on the `radio-hits` profile: VU meters, loudness and before / after spectrum with the equalizer curve, and the profile sliders, applied live.*
 

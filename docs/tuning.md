@@ -70,7 +70,7 @@ A new profile takes that of its `base`, or 0 without a base. In the panel, the h
 
 `-serve 127.0.0.1:8080` opens a small local server and a page of sliders: you tune the profile, the amp and the effects **while listening**, without editing a file. Each change applies during playback, without a click (same mechanism as `-watch`).
 
-![The tuning panel on the radio-hits profile: VU meters, loudness and before / after spectrum with the equalizer curve, then the profile sliders](audioprofile-web.png)
+![The tuning panel on the radio-hits profile: VU meters, loudness with the output held at −16 LUFS, and before / after spectrum with the equalizer curve, then the profile sliders](audioprofile-web.png)
 
 ```sh
 # loop a track to tune at leisure
