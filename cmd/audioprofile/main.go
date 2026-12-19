@@ -45,6 +45,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		cabinet    = fs.Bool("cabinet", false, "with -amp: adds the cabinet simulation (muffled sound on a full track)")
 		intensity  = fs.Float64("intensity", 1, fmt.Sprintf("intensity of the profile or the amp: 0 = no effect, 1 = full, up to %g to exaggerate it", audioprofile.MaxIntensity))
 		level      = fs.Float64("level", 0, fmt.Sprintf("with -profile: loudness of the source in LUFS (from %g to %g); the profile then works the same at any level and returns that level (0: unknown)", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS))
+		outLUFS    = fs.Float64("out-lufs", 0, fmt.Sprintf("regulates the loudness of the output on the fly toward this value (LUFS, from %g to %g): a slow gain correction measured after the limiter, no delay, no reading ahead. With -profile and -level the starting gain is calibrated; without a profile it levels the stream without coloring it", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS))
+		outRange   = fs.Float64("out-range", 0, "with -out-lufs: the correction stays within this many dB of its starting gain (up to 24; default 6)")
 		ab         = fs.Bool("ab", false, "compare by ear: alternates original and processed, at equal level (reads the whole stream before playing, memory proportional to the duration)")
 		abSeconds  = fs.Float64("ab-seconds", 5, "with -ab: duration of each segment, in seconds")
 		abDelay    = fs.Float64("ab-delay", 0, "with -ab: delays the display of A / B by this number of seconds, to account for the player's buffer (ffplay reads about 1 s ahead)")
@@ -92,6 +94,10 @@ stream before playing: memory proportional to the duration, a few seconds of wai
 Measure: -loudness prints the loudness (EBU R128) before and after, on the error output.
 Set the loudness: -target-lufs -14 brings the output to -14 LUFS (peak ceiling: -ceiling).
 Reads the whole stream before writing, like -ab.
+Hold the loudness on the fly: -out-lufs -16 steers the output toward -16 LUFS with a slow gain
+(at most 1 dB/s up, 2 dB/s down), whatever the track, without reading ahead; it works alone
+(levels the stream), with -profile (add -level, the loudness of your files, for a calibrated start)
+or with -amp / -fx. It follows -serve and -watch.
 Keep margin before an mp3 encoding: -ceiling -3, without -target-lufs, on the fly.
 
 Options:
@@ -141,9 +147,11 @@ Options:
 		}
 		effects = append(effects, e)
 	}
-	if *profile == "" && *amp == "" && len(effects) == 0 && *serve == "" {
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if *profile == "" && *amp == "" && len(effects) == 0 && *serve == "" && !set["out-lufs"] {
 		fs.Usage()
-		return errors.New("-profile or -amp is required, unless at least one -fx is given (profiles: " + strings.Join(cfg.ProfileNames(), ", ") + "; amps: " + strings.Join(cfg.AmpNames(), ", ") + "; effects: " + strings.Join(fx.Names(), ", ") + ")")
+		return errors.New("-profile or -amp is required, unless at least one -fx or -out-lufs is given (profiles: " + strings.Join(cfg.ProfileNames(), ", ") + "; amps: " + strings.Join(cfg.AmpNames(), ", ") + "; effects: " + strings.Join(fx.Names(), ", ") + ")")
 	}
 	if *profile != "" && *amp != "" {
 		return errors.New("-profile and -amp are mutually exclusive: choose one or the other")
@@ -154,8 +162,6 @@ Options:
 	if *abSeconds <= 0 || math.IsNaN(*abSeconds) || math.IsInf(*abSeconds, 0) {
 		return fmt.Errorf("-ab-seconds must be > 0 (got %g)", *abSeconds)
 	}
-	set := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	if set["ab-seconds"] && !*ab {
 		return errors.New("-ab-seconds is only used with -ab")
 	}
@@ -188,6 +194,18 @@ Options:
 	if set["ceiling"] && (math.IsNaN(*ceiling) || *ceiling < -40 || *ceiling > 0) {
 		return fmt.Errorf("-ceiling must be in [-40, 0] (got %g)", *ceiling)
 	}
+	if set["out-lufs"] {
+		switch {
+		case *outLUFS == 0:
+			return fmt.Errorf("-out-lufs 0 does nothing (0 means no regulation): give a value from %g to %g", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS)
+		case set["target-lufs"]:
+			return errors.New("-out-lufs and -target-lufs both set the output loudness: -out-lufs regulates it on the fly, -target-lufs normalizes the whole stream (it reads it all before writing)")
+		case *ab:
+			return errors.New("-out-lufs and -ab are mutually exclusive: -ab already equalizes the loudness of the original and the processed signal")
+		}
+	} else if set["out-range"] {
+		return errors.New("-out-range is only used with -out-lufs")
+	}
 	if set["ceiling"] && *ceiling == 0 && !set["target-lufs"] {
 		return errors.New("-ceiling 0 does nothing without -target-lufs (0 means no ceiling): give a value from -40 to less than 0, or add -target-lufs")
 	}
@@ -212,6 +230,10 @@ Options:
 		return errors.New("-level is only used with -profile")
 	}
 	pl := live.Pipeline{Level: *level, Profile: *profile, Amp: *amp, Cabinet: *cabinet, Intensity: *intensity, Rate: *rate, Channels: *channels, FX: fxs}
+	if set["out-lufs"] {
+		// one state for the stream: -watch and -serve rebuild the chain, which must carry on from the correction reached
+		pl.OutputLUFS, pl.OutputRangeDB, pl.LevelState = *outLUFS, *outRange, &audioprofile.LevelState{}
+	}
 	if set["ceiling"] && !set["target-lufs"] { // with -target-lufs, the normalization holds the ceiling
 		pl.Ceiling = *ceiling
 	}

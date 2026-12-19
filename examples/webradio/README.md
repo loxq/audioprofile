@@ -58,6 +58,8 @@ The profiles are those of the library (`radio-talk`, `radio-hits`, `tube`…) or
 | `-rate`, `-channels` | format of the processed stream: 44100 Hz, 2 channels (must be that of your files) |
 | `-config`, `-profile`, `-intensity`, `-fx` | custom profiles, default profile (empty: no processing), intensity, effects after the profile |
 | `-level -15` | level of your files in LUFS, preserved by the profiles ([details](../../docs/profiles.md#keeping-the-source-level)); 0: not compensated |
+| `-out-lufs -16` | loudness regulated at the output, whatever the track and the show's profile: a slow gain (at most 1 dB/s up, 2 dB/s down) steered by the loudness measured after the limiter, which carries on across profile changes ([details](../../docs/profiles.md#steering-the-output-level)); with `-level` the start is calibrated; 0: not regulated |
+| `-out-range 12` | with `-out-lufs`: how far the correction may go from its starting gain, in dB (6 by default) |
 | `-ceiling -3` | output ceiling in dBFS, to keep headroom before the mp3 encoding ([which value for which `-bitrate`](../../docs/mp3-peaks.md)); 0: no ceiling added |
 | `-admin-user`, `-admin-password` | Icecast administration: announces the current title (empty: no announcement) |
 | `-panel 127.0.0.1:8080` | opens the tuning panel on the stream going to Icecast, with its VU meters, its loudness and its before / after spectrum |
@@ -86,6 +88,7 @@ The program restarts the encoder if it stops (Icecast restarted, network cut) an
 
 ## Good to know
 
+- **Regulating the loudness.** `-level` preserves the level on average (an offset per profile); `-out-lufs` holds it: the output loudness is measured and the gain corrected, over seconds, so that a quiet track and a loud one, or two shows with different profiles, come out at the same level. The correction is carried across the profile changes. It is a short-term loudness (3 s) held on the target, a little above it on the tracks measured (0.15 to 0.64 LU, [details](../../docs/profiles.md#steering-the-output-level)), not the integrated loudness of each track.
 - **The level.** The profiles change the loudness. Give the level of your files with `-level` to preserve it (to within about 1.5 LU at intensity 1, see [Preset profiles](../../docs/profiles.md#keeping-the-source-level)).
 - **The announced title** arrives when the track enters the chain; listeners hear it a little later, by the size of the encoder and Icecast buffers.
 - **The chaining** does not open the next track in advance: the decoder start-up (a few tens of milliseconds) is absorbed by the buffers. For a chaining without any hiccup, open the next one while the current one plays.

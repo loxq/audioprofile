@@ -36,6 +36,8 @@ func main() {
 	flag.Float64Var(&o.intensity, "intensity", 1, "intensity of the profile")
 	flag.Float64Var(&o.level, "level", 0, "loudness of your files in LUFS (for example -15): the profiles preserve it (0: not compensated)")
 	flag.Float64Var(&o.ceiling, "ceiling", 0, "output ceiling in dBFS, to keep headroom before the mp3 encoding (for example -3 at 128k, -2 at 192k; 0: no ceiling added)")
+	flag.Float64Var(&o.outLUFS, "out-lufs", 0, "loudness regulated at the output in LUFS (for example -16), whatever the track and the profile: a slow gain correction (0: not regulated)")
+	flag.Float64Var(&o.outRange, "out-range", 0, "with -out-lufs: the correction stays within this many dB of its starting gain (default 6)")
 	flag.Var(&fx, "fx", "effect after the profile, as name:key=value (repeatable)")
 	flag.StringVar(&o.panel, "panel", "", "address of the tuning panel, for example 127.0.0.1:8080 (empty: no panel)")
 	flag.BoolVar(&o.loop, "loop", true, "replay the list when it is finished")

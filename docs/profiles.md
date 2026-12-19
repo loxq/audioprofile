@@ -171,6 +171,8 @@ gain (ReferenceLUFS − levelLUFS) → profile → controlled gain → limiter �
 - **Across a [`Switcher`](streaming.md#the-switcher) change**: set `LevelTarget.State` (a `*LevelState`, one per stream, the same for every chain you build). The new chain then starts from the correction the old one had reached, instead of from its starting gain, and the level does not jump when a profile or a setting changes. The correction is relative to the starting gain, so a change of profile carries over what the regulation had to add on top of the profile's offset. `State.CorrectionDB()` reads it, from any goroutine, for example to display it. Without a `State`, each chain starts over.
 - **No valid target** (NaN or ≥ 0): this is `ApplyProfileAtLevel`. `LUFS` is clamped to [`MinLevelLUFS`, `MaxLevelLUFS`].
 
+The regulation is also in `live.Pipeline` (`OutputLUFS`, see [In a streaming program](streaming.md)) and in the command (`-out-lufs`, see [the command](cli.md#holding-the-output-loudness--out-lufs)). With a profile and no effects, the profile and the regulation form a single stage, as above; with an amp, effects or no profile, the regulation comes after them and starts at 0 dB (or at the level given for a profile followed by effects), so give a wider range when the source is far from the target.
+
 **What was measured.** The two longer tracks of `testdata/`, whole track, integrated loudness of the output (ITU-R BS.1770, as for `-loudness`), intensity 1, default range, `levelLUFS` set to the measured loudness of the track. In parentheses, the gap with the target.
 
 | Track | Target | no profile | `radio-hits` | `radio-natural` |

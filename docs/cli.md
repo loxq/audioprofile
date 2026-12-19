@@ -80,6 +80,24 @@ audioprofile -profile radio-hits -level -15 -loudness < input.raw > output.raw
 
 `-level` is used with `-profile` (or `-serve`), not with `-amp`. The `-fx` effects come after the compensation and can move the level.
 
+## Holding the output loudness (`-out-lufs`)
+
+`-out-lufs -16` steers the loudness of the output toward −16 LUFS **on the fly**, whatever the track: a slow gain, corrected from the loudness measured after the limiter, at most 1 dB per second upward and 2 dB downward, never a jump. Nothing is read ahead, so it works in a pipe and with `-serve` and `-watch`, unlike `-target-lufs` (which normalizes the whole stream and reads it all before writing). [How it works, with its measurements and limits](profiles.md#steering-the-output-level).
+
+```sh
+# a stream leveled to −16 LUFS, without coloring it
+audioprofile -out-lufs -16 < input.raw > output.raw
+
+# a radio profile on files normalized to −15, with a calibrated start
+audioprofile -profile radio-hits -level -15 -out-lufs -16 < input.raw > output.raw
+```
+
+- It works alone, with `-profile`, with `-amp` or with `-fx`. With a profile and `-level`, the starting gain is calibrated on the profile's offset; otherwise it starts at 0 dB and the correction does the work. On a 62 s track at −13.3 LUFS, with a target of −16, the integrated loudness of the output ends at −15.1 LUFS from an uncalibrated start (`-out-lufs -16` alone), and at −15.6 LUFS with `radio-hits` and `-level -13`: the shorter the track, the more the start counts.
+- `-out-range 12` lets the correction go up to 12 dB from its starting gain (6 by default, 24 at most): widen it when the source is far from the target and the level of the files is not given. It is only used with `-out-lufs`.
+- The effects (`-fx`) come before it: it regulates what they produce. The output ceiling (`-ceiling`) comes after.
+- The value goes from −36 to −6 LUFS. `-out-lufs 0` is refused (0 would mean no regulation), as are `-target-lufs` and `-ab` with it: both already set the loudness.
+- With `-serve`, the panel keeps the regulation when you change the settings, and "Original" is not regulated. The panel does not show or edit the target yet: it stays the one of the command line, and "Export" reminds it.
+
 ## Capping the output (`-ceiling`)
 
 `-ceiling -3` guarantees that no sample peak of the output exceeds −3 dBFS, whatever the profile, the amp and the effects. It is the margin to keep before an mp3 encoding ([which value for which bitrate](mp3-peaks.md)).

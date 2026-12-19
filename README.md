@@ -100,7 +100,7 @@ If `sampleRate <= 0`, the stream is returned as is. One filter state is kept per
 
 ## Tune and debug
 
-- **[The command](docs/cli.md)**: a profile or an amp, inline effects (`-fx`), an A/B comparison at equal loudness (`-ab`), loudness measurement and setting (`-loudness`, `-target-lufs`).
+- **[The command](docs/cli.md)**: a profile or an amp, inline effects (`-fx`), an A/B comparison at equal loudness (`-ab`), loudness measurement and setting (`-loudness`, `-target-lufs`), output loudness held on the fly (`-out-lufs`).
 - **[A YAML settings file](docs/tuning.md)** (`-config`): change the profiles, the amps and the default values of the effects without touching the code. With `-watch`, the file is **reloaded hot**: edit, save, listen.
 - **[A web panel](docs/tuning.md#tuning-panel--serve)** (`-serve`): sliders on the profile, the amp and the effects, applied during playback, with A/B toggle, export of the setting as YAML, and live **VU meters, loudness and before / after spectrum** with the equalizer curve on top.
 

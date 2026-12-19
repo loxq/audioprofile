@@ -33,6 +33,8 @@ type options struct {
 	intensity float64  // intensity of the profile
 	level     float64  // loudness of the files (LUFS), preserved by the profiles; 0: not compensated
 	ceiling   float64  // output ceiling (dBFS), for headroom before encoding; 0: no ceiling added
+	outLUFS   float64  // loudness regulated at the output (LUFS), whatever the track and the profile; 0: not regulated
+	outRange  float64  // correction range of the regulation, in dB around its starting gain; 0: 6
 	fx        []string // effects after the profile, in the format of fx.Parse
 	panel     string   // address of the tuning panel (loopback); empty: no panel
 	loop      bool     // replay the list when it is finished
@@ -130,6 +132,11 @@ func start(parent context.Context, o options) (*radio, error) {
 		return nil, err
 	}
 	pl := live.Pipeline{Level: o.level, Ceiling: o.ceiling, Profile: o.profile, Intensity: o.intensity, Rate: o.rate, Channels: o.channels, FX: o.fx}
+	if o.outLUFS != 0 {
+		// one state for the whole broadcast: at each change of show, the new chain carries on from the correction reached
+		// (every Pipeline copied from pl below shares it), so that the level does not jump at the profile change
+		pl.OutputLUFS, pl.OutputRangeDB, pl.LevelState = o.outLUFS, o.outRange, &audioprofile.LevelState{}
+	}
 	build, err := pl.Build(cfg)
 	if err != nil {
 		return nil, err

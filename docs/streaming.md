@@ -39,7 +39,8 @@ defer stop()
 // or: stop, _ := live.Watch("settings.yaml", sw, pl, live.WatchOptions{Logf: log.Printf})
 ```
 
-- `live.Pipeline` describes the chain (a profile **or** an amp, then effects in the format of `fx.Parse`, then an optional output ceiling, `Ceiling`). `Build(cfg)` checks it and returns the function that `NewSwitcher` and `Swap` expect.
+- `live.Pipeline` describes the chain (a profile **or** an amp, then effects in the format of `fx.Parse`, then an optional loudness regulation, `OutputLUFS`, then an optional output ceiling, `Ceiling`). `Build(cfg)` checks it and returns the function that `NewSwitcher` and `Swap` expect.
+- `OutputLUFS` (with `OutputRangeDB`) regulates the output loudness in a closed loop ([details](profiles.md#steering-the-output-level)). **Set `LevelState`** to a new `&audioprofile.LevelState{}`, once per stream, before building the first chain: `Build`, `Watch`, `Tuner` and your own `Swap`s then share it, and the level does not jump when the chain changes ([why](#the-switcher)). `Pipeline` is copied by value, so the state is set on the one you start from.
 - `live.Watch` reloads the file when it changes; `panel.Serve` opens the panel. Both go through `Switcher.Swap`. They are mutually exclusive in the command (the panel and the file would correct each other), not in the library: it is up to you to decide.
 - The panel server has no password. Only listen on a loopback address (`127.0.0.1`); see [Tuning live](tuning.md#tuning-panel--serve) for what it refuses.
 

@@ -39,6 +39,9 @@ func NewTuner(cfg *config.Config, p Pipeline, sw *audioprofile.Switcher) (*Tuner
 	if err := checkCeiling(p.Ceiling); err != nil { // fixed for the Tuner's life: checked once, not on every Apply
 		return nil, err
 	}
+	if err := checkOutputLevel(p.OutputLUFS, p.OutputRangeDB); err != nil { // same: not editable in the page
+		return nil, err
+	}
 	st := panel.State{Kind: panel.KindNone, Intensity: p.Intensity, Level: p.Level, FX: []panel.FX{}}
 	switch {
 	case p.Amp != "":
@@ -187,6 +190,7 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 		// Original: no profile, amp or effect, but the output ceiling stays (Assemble keeps only its final limiter).
 		bp := t.pl
 		bp.Profile, bp.Amp, bp.Cabinet = "", "", false
+		bp.OutputLUFS = 0 // the original is not processed: the regulation is a processing. Its state stays for the return.
 		return bp.Assemble(audioprofile.ProfileSettings{}, audioprofile.TubeAmpSettings{}, nil), canon, nil
 	}
 	return pl.Assemble(ps, as, effects), canon, nil
@@ -258,6 +262,12 @@ func (t *Tuner) Export() (string, error) {
 	}
 	if s.Kind == panel.KindProfile && s.Level != 0 {
 		args = append(args, "-level", fmt.Sprint(s.Level))
+	}
+	if t.pl.OutputLUFS != 0 {
+		args = append(args, "-out-lufs", fmt.Sprint(t.pl.OutputLUFS))
+		if t.pl.OutputRangeDB > 0 {
+			args = append(args, "-out-range", fmt.Sprint(t.pl.OutputRangeDB))
+		}
 	}
 	if t.pl.Ceiling != 0 {
 		args = append(args, "-ceiling", fmt.Sprint(t.pl.Ceiling))

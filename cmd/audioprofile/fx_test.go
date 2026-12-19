@@ -119,7 +119,7 @@ func TestFXErrors(t *testing.T) {
 		{[]string{"-fx", "hpf:freq=100,order=0"}, "integer from 1 to 8"},
 		{[]string{"-fx", "hpf:freq=100,order=2.5"}, "integer from 1 to 8"},
 		{[]string{"-rate", "8000", "-fx", "lpf:freq=4000"}, "freq must be in"},
-		{[]string{}, "-profile or -amp is required, unless at least one -fx is given"},
+		{[]string{}, "-profile or -amp is required, unless at least one -fx or -out-lufs is given"},
 	} {
 		_, _, err := runCLI(t, in, tc.args...)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

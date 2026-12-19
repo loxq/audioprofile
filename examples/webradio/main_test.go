@@ -778,3 +778,52 @@ func TestRadioPanelMetersTheOutgoingStream(t *testing.T) {
 		t.Errorf("%d bands, %d curve points", len(f.Out.Spectrum), len(f.Curve))
 	}
 }
+
+// With -out-lufs, two shows whose profiles differ by 9 dB come out at the same level, and the change of profile carries
+// the correction over. (Without it, the 2nd track is 9 dB louder: TestRadioEndToEnd.)
+func TestRadioOutLUFS(t *testing.T) {
+	needFFmpeg(t)
+	dir := t.TempDir()
+	makeTrack(t, dir, "t.mp3", 60)
+	cfg := writeFile(t, dir, "settings.yaml", profilesYAML)
+	pl := writeFile(t, dir, "playlist.txt", "#profile: quiet\nt.mp3 | A\n#profile: loud\nt.mp3 | B\n")
+	ice := newFakeIcecast(t)
+	var logs syncLog
+	o := radioOptions(t, pl, ice.URL("/live"), logs.logf)
+	o.config, o.outLUFS, o.outRange = cfg, -24, 12
+	r := run(t, o)
+	if r.pl.OutputLUFS != -24 || r.pl.LevelState == nil {
+		t.Fatalf("the regulation is not wired into the pipeline: %+v", r.pl)
+	}
+	r.Wait()
+
+	levels := decodeLevels(t, ice.Sources()[0].Body()) // one slice per 0.5 s
+	if n := len(levels); n < 235 || n > 245 {
+		t.Fatalf("%d slices of 0.5 s, want ~240 (120 s)\n%s", n, logs.all())
+	}
+	first, second := mean(levels[90:118]), mean(levels[210:238]) // the last 14 s of each track
+	t.Logf("end of track 1: %.2f dBFS, end of track 2: %.2f dBFS", first, second)
+	if d := second - first; math.Abs(d) > 1.5 {
+		t.Errorf("the tracks end %.1f dB apart, want the same level (the profiles differ by 9 dB)", d)
+	}
+	// decodeLevels gives an RMS level, which is the loudness minus 3.01 dB for a sine (the same on both channels)
+	if want := -24 - 3.01; math.Abs(second-want) > 0.7 {
+		t.Errorf("end of track 2 at %.2f dBFS RMS, want about %.2f (the target, −24 LUFS)", second, want)
+	}
+	// the join of the two shows (at 60 s = slice 120): no jump of the size of the profile change (9 dB)
+	if d := math.Abs(mean(levels[122:126]) - mean(levels[114:118])); d > 6 {
+		t.Errorf("the join of the shows moves the level by %.1f dB", d)
+	}
+}
+
+func TestRadioOutLUFSRefusedOutOfBounds(t *testing.T) {
+	needFFmpeg(t)
+	dir := t.TempDir()
+	makeTrack(t, dir, "t.mp3", 1)
+	pl := writeFile(t, dir, "playlist.txt", "t.mp3 | A\n")
+	o := radioOptions(t, pl, "out.mp3", func(string, ...any) {})
+	o.outLUFS = 5
+	if _, err := start(context.Background(), o); err == nil || !strings.Contains(err.Error(), "output loudness") {
+		t.Errorf("start with -out-lufs 5: %v", err)
+	}
+}

@@ -44,6 +44,35 @@ type Pipeline struct {
 	// once decoded. It never raises a ceiling: a profile's limiter keeps its own if it is lower.
 	// 0: no ceiling added.
 	Ceiling float64
+
+	// OutputLUFS regulates the loudness of the output in a closed loop (audioprofile.ApplyProfileToTarget): from -36 to
+	// -6 LUFS, 0: no regulation. The gain starts at the value that Level and the profile's offset give, then a slow
+	// correction brings the short-term loudness measured at the output onto the target. It works with a profile, an amp,
+	// effects or nothing at all (a stream leveled without coloring it); the effects come before it, so that it
+	// regulates what they produce. With an amp or effects the starting gain is not calibrated: the correction does the
+	// work, within OutputRangeDB.
+	OutputLUFS float64
+	// OutputRangeDB bounds the correction to ± this many dB around the starting gain, up to 24; <= 0: 6.
+	OutputRangeDB float64
+	// LevelState carries the correction from one chain to the next: with OutputLUFS, give the same state to every
+	// chain built for a stream (Build, Watch, Tuner copy the Pipeline, so the state set here is the one they share),
+	// otherwise each Switcher.Swap restarts the correction from the starting gain and the level jumps. One state per
+	// stream. nil: no continuity.
+	LevelState *audioprofile.LevelState
+}
+
+// maxOutputRangeDB bounds OutputRangeDB.
+const maxOutputRangeDB = 24.0
+
+// checkOutputLevel checks the output loudness target (0: none) and the range of its correction.
+func checkOutputLevel(lufs, rangeDB float64) error {
+	if lufs != 0 && !(lufs >= audioprofile.MinLevelLUFS && lufs <= audioprofile.MaxLevelLUFS) {
+		return fmt.Errorf("output loudness: 0 (none) or in [%g, %g] LUFS (got %g)", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS, lufs)
+	}
+	if math.IsNaN(rangeDB) || rangeDB > maxOutputRangeDB {
+		return fmt.Errorf("output loudness range: at most %g dB, 0 for the default (got %g)", maxOutputRangeDB, rangeDB)
+	}
+	return nil
 }
 
 // checkCeiling checks an output ceiling: 0 (none) or in [-40, 0[ dBFS.
@@ -79,6 +108,9 @@ func (p Pipeline) Build(cfg *config.Config) (func(io.Reader) io.Reader, error) {
 	if err := checkCeiling(p.Ceiling); err != nil {
 		return nil, err
 	}
+	if err := checkOutputLevel(p.OutputLUFS, p.OutputRangeDB); err != nil {
+		return nil, err
+	}
 	if p.Amp != "" && p.Level != 0 {
 		return nil, fmt.Errorf("the source level is only used with a profile, not with an amp")
 	}
@@ -109,7 +141,8 @@ func (p Pipeline) Build(cfg *config.Config) (func(io.Reader) io.Reader, error) {
 }
 
 // Assemble builds the function that wraps a stream in the chain: the profile or the amp with the given
-// settings, then the effects, in order, then the output ceiling (Ceiling). The settings must already be checked.
+// settings, then the effects, in order, then the loudness regulation (OutputLUFS), then the output ceiling (Ceiling).
+// The settings must already be checked.
 func (p Pipeline) Assemble(ps audioprofile.ProfileSettings, as audioprofile.TubeAmpSettings, effects []fx.Effect) func(io.Reader) io.Reader {
 	// A profile's limiter is lowered to the ceiling, on a copy: ps may come from the configuration. A profile without a
 	// limiter does not get one, otherwise it would lose its automatic gain.
@@ -127,15 +160,38 @@ func (p Pipeline) Assemble(ps audioprofile.ProfileSettings, as audioprofile.Tube
 				s.Cabinet = true
 			}
 			r = audioprofile.TubeAmp(r, p.Rate, p.Channels, s)
+		case p.Profile != "" && p.regulates() && len(effects) == 0:
+			// the profile and the regulation in one stage: the starting gain is calibrated on the profile's offset
+			return p.ceilinged(audioprofile.ApplyProfileToTarget(r, p.Rate, p.Channels, ps, p.Intensity, p.Level, p.levelTarget()))
 		case p.Profile != "":
 			r = audioprofile.ApplyProfileAtLevel(r, p.Rate, p.Channels, ps, p.Intensity, p.Level) // Level 0: ApplyProfileSettings
 		}
 		for _, e := range effects {
 			r = e.Apply(r, p.Rate, p.Channels)
 		}
-		if p.Ceiling != 0 { // last stage: covers the amp, the effects and the profiles without a limiter
-			r = audioprofile.Limiter(r, p.Rate, p.Channels, audioprofile.LimiterSettings{CeilingDB: p.Ceiling})
+		if p.regulates() { // after the amp and the effects: it regulates what comes out of them
+			// a profile that came before keeps the level of the source (Level), which gives the starting gain
+			start := 0.0
+			if p.Profile != "" {
+				start = p.Level
+			}
+			r = audioprofile.ApplyProfileToTarget(r, p.Rate, p.Channels, audioprofile.ProfileSettings{}, 1, start, p.levelTarget())
 		}
-		return r
+		return p.ceilinged(r)
 	}
+}
+
+// regulates reports whether the output loudness is regulated.
+func (p Pipeline) regulates() bool { return p.OutputLUFS != 0 }
+
+func (p Pipeline) levelTarget() audioprofile.LevelTarget {
+	return audioprofile.LevelTarget{LUFS: p.OutputLUFS, RangeDB: p.OutputRangeDB, State: p.LevelState}
+}
+
+// ceilinged adds the output ceiling as the last stage: it covers the amp, the effects and the profiles without a limiter.
+func (p Pipeline) ceilinged(r io.Reader) io.Reader {
+	if p.Ceiling != 0 {
+		r = audioprofile.Limiter(r, p.Rate, p.Channels, audioprofile.LimiterSettings{CeilingDB: p.Ceiling})
+	}
+	return r
 }

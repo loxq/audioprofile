@@ -172,3 +172,58 @@ func TestCLIServeMeters(t *testing.T) {
 		t.Errorf("%d bytes, want %d: the measurement must not change the length of the stream", len(stdout.Bytes()), len(in))
 	}
 }
+
+// With -serve and -out-lufs, a change made in the panel does not move the level: the regulation carries on from the
+// correction it had reached (one shared state for the whole stream).
+func TestCLIServeKeepsTheRegulation(t *testing.T) {
+	const cutS = 70
+	in := pcm(100, 90*44100, 2)
+	srcLUFS := loudnessOf(t, in).IntegratedLUFS // K-weighted: a 100 Hz sine reads lower than its peak level
+	g := &gatedReader{data: in, cut: cutS * 44100 * 4, paused: make(chan struct{}), release: make(chan struct{})}
+	var stdout bytes.Buffer
+	var stderr syncBuf
+	done := make(chan error, 1)
+	go func() {
+		done <- run([]string{"-serve", "127.0.0.1:0", "-profile", "flat", "-out-lufs", "-17", "-out-range", "8"}, g, &stdout, &stderr)
+	}()
+	var url string
+	waitFor(t, "panel address", func() bool {
+		url = regexp.MustCompile(`http://\S+/`).FindString(stderr.String())
+		return url != ""
+	})
+	<-g.paused
+	resp, err := http.Get(url + "api/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st panel.State
+	json.NewDecoder(resp.Body).Decode(&st)
+	resp.Body.Close()
+	st.Intensity = 0.5 // a change of chain
+	b, _ := json.Marshal(st)
+	req, _ := http.NewRequest("PUT", url+"api/state", bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err = http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("PUT: %v %v", err, resp)
+	}
+	resp.Body.Close()
+	close(g.release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("run does not finish")
+	}
+	out := stdout.Bytes()
+	cut := cutS * 44100
+	before := amplitude(out, cut-44100, cut)
+	after := amplitude(out, cut+4410, cut+44100/2)
+	if want := 8000 * math.Pow(10, (-17-srcLUFS)/20); math.Abs(before-want) > 0.03*want {
+		t.Fatalf("before the change: amplitude %g, want about %g (regulated to −17 LUFS, source %.2f)", before, want, srcLUFS)
+	}
+	if d := 20 * math.Log10(after/before); math.Abs(d) > 0.3 {
+		t.Errorf("the level moved by %.2f dB when the panel changed the chain", d)
+	}
+}

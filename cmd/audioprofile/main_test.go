@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -744,6 +745,76 @@ func TestLevel(t *testing.T) {
 	} {
 		if _, _, err := runCLI(t, in, args...); err == nil || !strings.Contains(err.Error(), "level") {
 			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
+
+// longMusic repeats music() to make a stream long enough for the regulation (seconds, rounded up to 6 s pieces).
+func longMusic(amp1, amp2 float64, seconds int) []byte {
+	return bytes.Repeat(music(amp1, amp2), (seconds+5)/6)
+}
+
+func TestOutLUFS(t *testing.T) {
+	in := longMusic(1500, 600, 120)
+	src := loudnessOf(t, in).IntegratedLUFS
+	target := math.Round(src) + 4 // above the source, within the default range of 6 dB
+	out, _, err := runCLI(t, in, "-out-lufs", fmt.Sprint(target))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != len(in) {
+		t.Fatalf("%d bytes out for %d in", len(out), len(in))
+	}
+	tail := []byte(out)[len(out)-20*44100*4:]
+	if got := loudnessOf(t, tail).IntegratedLUFS; math.Abs(got-target) > 0.5 {
+		t.Errorf("-out-lufs %g: %.2f LUFS at the end (the source is %.2f)", target, got, src)
+	}
+	// with a profile and the source level: exactly ApplyProfileToTarget, which starts from the profile's offset
+	short := pcm(300, 20000, 2)
+	got, _, err := runCLI(t, short, "-profile", "radio-hits", "-level", "-15", "-out-lufs", "-16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := io.ReadAll(audioprofile.ApplyProfileToTarget(bytes.NewReader(short), 44100, 2, audioprofile.RadioHits.Settings(), 1, -15, audioprofile.LevelTarget{LUFS: -16}))
+	if got != string(want) {
+		t.Error("-profile -level -out-lufs must go through ApplyProfileToTarget")
+	}
+	// -out-range widens what the correction may do: 10 dB under the target is out of the default range
+	quiet := longMusic(480, 190, 120)
+	qsrc := loudnessOf(t, quiet).IntegratedLUFS
+	qtarget := math.Round(qsrc) + 10
+	narrow, _, _ := runCLI(t, quiet, "-out-lufs", fmt.Sprint(qtarget))
+	wide, _, err := runCLI(t, quiet, "-out-lufs", fmt.Sprint(qtarget), "-out-range", "12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl := func(s string) float64 { return loudnessOf(t, []byte(s)[len(s)-20*44100*4:]).IntegratedLUFS }
+	if g := tl(narrow); math.Abs(g-(qsrc+6)) > 0.7 {
+		t.Errorf("default range: %.2f LUFS, want about the source %.2f + 6", g, qsrc)
+	}
+	if g := tl(wide); math.Abs(g-qtarget) > 0.7 {
+		t.Errorf("-out-range 12: %.2f LUFS, target %g", g, qtarget)
+	}
+}
+
+func TestOutLUFSFlagErrors(t *testing.T) {
+	in := pcm(200, 1000, 2)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-out-lufs", "0"}, "-out-lufs 0 does nothing"},
+		{[]string{"-out-lufs", "5"}, "output loudness"},
+		{[]string{"-out-lufs", "-50"}, "output loudness"},
+		{[]string{"-out-lufs", "NaN"}, "output loudness"},
+		{[]string{"-profile", "rock", "-out-lufs", "-16", "-target-lufs", "-14"}, "-out-lufs and -target-lufs"},
+		{[]string{"-profile", "rock", "-out-lufs", "-16", "-ab"}, "-out-lufs and -ab are mutually exclusive"},
+		{[]string{"-profile", "rock", "-out-range", "6"}, "-out-range is only used with -out-lufs"},
+		{[]string{"-out-lufs", "-16", "-out-range", "40"}, "output loudness range"},
+	} {
+		_, _, err := runCLI(t, in, tc.args...)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: error %v, want %q", tc.args, err, tc.want)
 		}
 	}
 }
