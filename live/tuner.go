@@ -184,7 +184,10 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 		}
 	}
 	if s.Bypass {
-		return func(r io.Reader) io.Reader { return r }, canon, nil
+		// Original: no profile, amp or effect, but the output ceiling stays (Assemble keeps only its final limiter).
+		bp := t.pl
+		bp.Profile, bp.Amp, bp.Cabinet = "", "", false
+		return bp.Assemble(audioprofile.ProfileSettings{}, audioprofile.TubeAmpSettings{}, nil), canon, nil
 	}
 	return pl.Assemble(ps, as, effects), canon, nil
 }
@@ -246,9 +249,9 @@ func (t *Tuner) Export() (string, error) {
 	args := []string{"audioprofile"}
 	switch s.Kind {
 	case panel.KindProfile:
-		args = append(args, "-config", "reglages.yaml", "-profile", name)
+		args = append(args, "-config", "settings.yaml", "-profile", name)
 	case panel.KindAmp:
-		args = append(args, "-config", "reglages.yaml", "-amp", name)
+		args = append(args, "-config", "settings.yaml", "-amp", name)
 	}
 	if s.Kind != panel.KindNone && s.Intensity != 1 {
 		args = append(args, "-intensity", fmt.Sprint(s.Intensity))

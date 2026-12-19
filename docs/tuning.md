@@ -95,11 +95,11 @@ ffmpeg -loglevel error -stream_loop -1 -i music.mp3 -f s16le -ar 44100 -ac 2 - \
   | −15, tracks normalized to −15 | from −1.0 to +1.2 LU |
   | −11, tracks normalized to −11 | from −1.5 to +0.5 LU |
 
-  The remaining offset is read in the "Offset" column of the measurements. With an output ceiling (`-ceiling`), the processed version can lose a little more level, the original not. The command also has [`-ab`](cli.md), which equalizes the loudness but alternates by itself and reads the whole track before playing.
+  The remaining offset is read in the "Offset" column of the measurements. With an output ceiling (`-ceiling`), the processed version can lose a little more level than the original, which is capped but otherwise untouched. The command also has [`-ab`](cli.md), which equalizes the loudness but alternates by itself and reads the whole track before playing.
 - **Keeping a setting**: "Export" gives the YAML of the profile or the amp (to paste into the `-config` file) and the equivalent command line, effects included.
 - **Start**: the starting state is that of the command line, `-config` included. Without `-profile` or `-amp`, you start without processing and choose in the page.
 - **Refused settings**: an out-of-bounds value (or two incompatible parameters, such as `depth` larger than `delay` of a chorus) is shown in red and changes nothing of what you hear.
 - **Sliders**: frequencies and durations on a logarithmic scale. A value typed outside the slider widens the slider; only the server judges. Sends are limited to about one every 140 ms, because each change replays 2 s of signal (see `-watch`).
 - **Security**: the server has no password. It is made for a loopback address (`127.0.0.1`): it then refuses requests whose host is not `localhost`, `127.0.0.1` or `::1` (DNS rebinding) or whose origin is foreign, and only accepts modifications as JSON. It can only tune the sound of this process, it writes no file. Do not expose it on a network.
-- An output ceiling (`-ceiling`, `Pipeline.Ceiling`) is not set in the page: the starting one stays in place whatever the setting, and the export reminds it. The "Ceiling" slider of a profile's limiter therefore has no effect above it. The original (A/B) is not capped.
+- An output ceiling (`-ceiling`, `Pipeline.Ceiling`) is not set in the page: the starting one stays in place whatever the setting, and the export reminds it. The "Ceiling" slider of a profile's limiter therefore has no effect above it. The original (A/B) is capped too: the ceiling is the last stage in every case.
 - `-serve` is incompatible with `-watch` (the panel and the file would correct each other), `-ab` and `-target-lufs`. `-serve 127.0.0.1:0` picks a free port.

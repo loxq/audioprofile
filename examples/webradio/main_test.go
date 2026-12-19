@@ -169,7 +169,7 @@ func TestRadioEndToEnd(t *testing.T) {
 	needFFmpeg(t)
 	dir := t.TempDir()
 	makeTrack(t, dir, "t.mp3", 3)
-	cfg := writeFile(t, dir, "reglages.yaml", profilesYAML)
+	cfg := writeFile(t, dir, "settings.yaml", profilesYAML)
 	pl := writeFile(t, dir, "playlist.txt", "#profile: quiet\nt.mp3 | Artist - Title A\n#profile: loud\nt.mp3 | Title B & co\n")
 	ice := newFakeIcecast(t)
 	var logs syncLog
@@ -248,7 +248,7 @@ func TestRadioUnknownProfileKeepsThePrevious(t *testing.T) {
 	needFFmpeg(t)
 	dir := t.TempDir()
 	makeTrack(t, dir, "t.mp3", 2)
-	cfg := writeFile(t, dir, "reglages.yaml", profilesYAML)
+	cfg := writeFile(t, dir, "settings.yaml", profilesYAML)
 	pl := writeFile(t, dir, "playlist.txt", "#profile: quiet\nt.mp3 | A\n#profile: metal\nt.mp3 | B\n")
 	ice := newFakeIcecast(t)
 	var logs syncLog
@@ -648,7 +648,7 @@ func TestEncoderArgs(t *testing.T) {
 
 // applyProfile: an identical profile costs nothing, an unknown profile leaves the previous one, "" removes the processing.
 func TestApplyProfile(t *testing.T) {
-	cfgFile := writeFile(t, t.TempDir(), "reglages.yaml", profilesYAML)
+	cfgFile := writeFile(t, t.TempDir(), "settings.yaml", profilesYAML)
 	var cfgErr error
 	r := &radio{o: options{profile: "quiet", logf: func(string, ...any) {}}}
 	r.cfg, cfgErr = loadTestConfig(cfgFile)
@@ -682,7 +682,7 @@ func TestStartErrors(t *testing.T) {
 	dir := t.TempDir()
 	good := writeFile(t, dir, "playlist.txt", "a.mp3\n")
 	empty := writeFile(t, dir, "empty.txt", "# nothing\n")
-	cfg := writeFile(t, dir, "reglages.yaml", profilesYAML)
+	cfg := writeFile(t, dir, "settings.yaml", profilesYAML)
 	base := options{playlist: good, output: "sortie.mp3", bitrate: "128k", rate: 44100, channels: 2, intensity: 1,
 		ffmpeg: os.Args[0]} // an executable that exists: only the validation is at stake, nothing is launched
 	for name, tc := range map[string]struct {

@@ -156,7 +156,10 @@ func TestTunerCeiling(t *testing.T) {
 	}
 	st.Bypass = true
 	process, _, err := tuner.resolve(st)
-	if err != nil || !bytes.Equal(run(t, process, in), in) {
-		t.Errorf("the original must stay intact: %v", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := maxSample(run(t, process, in)); got > limitAt(-6) {
+		t.Errorf("the original (bypass) must keep the ceiling: peak %g > %g", got, limitAt(-6))
 	}
 }
