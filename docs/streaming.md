@@ -97,6 +97,17 @@ If your files are normalized to a known level (a setting specific to each statio
 - **Cost**: a change replays 2 s of signal, i.e. 25 to 55 ms of computation (`rock` and `radio-hits` profiles, measured). Do not trigger it at every frame: the panel limits its sends to about one every 140 ms.
 - **Concurrency**: `Read` must be called by a single goroutine at a time; `Swap` can be called from any other. A change requested during a crossfade waits for its end; two changes requested before one is taken into account: only the last counts.
 - **Limit**: a tail longer than 2 s (very long reverb, echo with strong feedback) restarts from what the history allows to rebuild.
+- **Loudness regulation across a change**: the regulation of [`ApplyProfileToTarget`](profiles.md#steering-the-output-level) is slow (seconds), so 2 s of replay do not bring it up to date: a new chain would start from its starting gain and the level would drop by the whole correction (−2.4 dB measured with a 3 dB correction). Create one `audioprofile.LevelState` per stream and give it to every chain you build (`LevelTarget{State: st}`): the new chain starts from the correction the old one had reached, and the level does not move at the change (0.00 dB measured in the same case).
+
+```go
+st := &audioprofile.LevelState{} // one per stream
+build := func(src io.Reader) io.Reader {
+	return audioprofile.ApplyProfileToTarget(src, 44100, 2, audioprofile.RadioHits.Settings(), 1, -15,
+		audioprofile.LevelTarget{LUFS: -16, State: st})
+}
+sw := audioprofile.NewSwitcher(src, 44100, 2, build)
+sw.Swap(build) // for example after a change of settings: the correction is kept
+```
 
 ## In production
 

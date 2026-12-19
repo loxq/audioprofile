@@ -3,6 +3,7 @@ package audioprofile
 import (
 	"io"
 	"math"
+	"sync/atomic"
 )
 
 const (
@@ -70,7 +71,24 @@ func ApplyProfileAtLevel(src io.Reader, sampleRate, channels int, s ProfileSetti
 type LevelTarget struct {
 	LUFS    float64 // loudness to reach, clamped to [MinLevelLUFS, MaxLevelLUFS]. NaN or >= 0: no target
 	RangeDB float64 // the gain correction stays within ± RangeDB of its starting value, up to 24; <= 0 → 6
+
+	// State carries the correction from one chain to the next. When a Switcher replaces the chain (Swap), the new chain
+	// starts from the correction the old one had reached, instead of from the starting gain: the level does not jump
+	// at the change. Give the same State to every chain built for the same stream, and a different one to each stream.
+	// nil: each chain starts from its starting gain.
+	State *LevelState
 }
+
+// LevelState is the correction that the output-level regulation has reached, shared between the successive chains
+// of a stream (LevelTarget.State). The zero value is ready to use and means "no correction yet". It is safe to
+// read from another goroutine while the stream runs, for example to display it.
+type LevelState struct{ bits atomic.Uint64 }
+
+// CorrectionDB is the correction the regulation has added to the starting gain, in dB: positive when it has raised the
+// level to reach the target, negative when it has lowered it.
+func (s *LevelState) CorrectionDB() float64 { return math.Float64frombits(s.bits.Load()) }
+
+func (s *LevelState) set(db float64) { s.bits.Store(math.Float64bits(db)) }
 
 // ApplyProfileToTarget is ApplyProfileAtLevel with a loudness regulated in a closed loop: the stream comes out at
 // t.LUFS, and stays there when the programme changes (a quiet track, then a loud one).
@@ -113,7 +131,7 @@ func ApplyProfileToTarget(src io.Reader, sampleRate, channels int, s ProfileSett
 
 	var c chain
 	seed := 0.0
-	ctl := &outLevelSettings{TargetLUFS: target, RangeDB: t.RangeDB}
+	ctl := &outLevelSettings{TargetLUFS: target, RangeDB: t.RangeDB, State: t.State}
 	if s.active() && intensity > 0 {
 		intensity = math.Min(MaxIntensity, intensity)
 		c = s.chain(float64(sampleRate), intensity)

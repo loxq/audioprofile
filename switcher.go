@@ -27,8 +27,10 @@ const (
 //     aligned on the same instant of the signal.
 //
 // What cannot be caught up: a tail longer than two seconds (very long reverb, echo with strong
-// feedback), or an effect whose state depends on the whole past (integrated loudness), restarts from what
-// the history allows to reconstruct.
+// feedback), or an effect whose state depends on the whole past, restarts from what the history allows to
+// reconstruct. The output-level regulation of ApplyProfileToTarget is one of these: slow by nature, it would
+// restart from its starting gain and the level would jump at the change; give every chain of the stream the same
+// LevelTarget.State and it carries on from the correction already reached.
 //
 // The stream keeps the length of the source, and a change adds no latency. Read must be called by
 // a single goroutine at a time; Swap can be called from any other. A change requested

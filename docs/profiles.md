@@ -146,6 +146,7 @@ gain (−19 − level) ─▶ profile ─▶ gain (level + 19 − profile offset
 type LevelTarget struct {
 	LUFS    float64
 	RangeDB float64
+	State   *LevelState
 }
 
 func ApplyProfileToTarget(src io.Reader, sampleRate, channels int, s ProfileSettings, intensity, levelLUFS float64, t LevelTarget) io.Reader
@@ -167,6 +168,7 @@ gain (ReferenceLUFS − levelLUFS) → profile → controlled gain → limiter �
 - **Silence and pauses**: what is under −50 LUFS is left out of the measure. Silence, a pause or a gap between two tracks neither lowers the measure nor makes the gain climb; the gain is held until 1 s of signal has been heard.
 - **The limiter has the last word**: the peaks stay under the ceiling (−1 dBFS, or that of the profile's limiter if lower). When the limiter eats more than 3 dB of loudness (energy before against energy after, over the 3 s window), the gain stops rising: a target above what the material can reach is approached, not forced through the limiter.
 - **No profile**: with empty settings or an intensity of 0, the profile is not applied but the loudness is still regulated. This is how to level a stream without coloring it. `levelLUFS` is then the source level (the starting gain brings it to the target), or 0 if unknown (starting gain 0 dB).
+- **Across a [`Switcher`](streaming.md#the-switcher) change**: set `LevelTarget.State` (a `*LevelState`, one per stream, the same for every chain you build). The new chain then starts from the correction the old one had reached, instead of from its starting gain, and the level does not jump when a profile or a setting changes. The correction is relative to the starting gain, so a change of profile carries over what the regulation had to add on top of the profile's offset. `State.CorrectionDB()` reads it, from any goroutine, for example to display it. Without a `State`, each chain starts over.
 - **No valid target** (NaN or ≥ 0): this is `ApplyProfileAtLevel`. `LUFS` is clamped to [`MinLevelLUFS`, `MaxLevelLUFS`].
 
 **What was measured.** The two longer tracks of `testdata/`, whole track, integrated loudness of the output (ITU-R BS.1770, as for `-loudness`), intensity 1, default range, `levelLUFS` set to the measured loudness of the track. In parentheses, the gap with the target.

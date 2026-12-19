@@ -59,9 +59,10 @@ type outLevel struct {
 
 // outLevelSettings describes the controller. Zero values mean "default", except SeedDB.
 type outLevelSettings struct {
-	TargetLUFS float64 // loudness to reach, clamped to [-70, 0] LUFS; NaN: no controller
-	SeedDB     float64 // starting gain in dB, applied from the first frame, and center of the range; clamped to ±24
-	RangeDB    float64 // the gain stays within SeedDB ± RangeDB, clamped to [0, 24]; <= 0 → outLevelDefaultRangeDB
+	TargetLUFS float64     // loudness to reach, clamped to [-70, 0] LUFS; NaN: no controller
+	SeedDB     float64     // starting gain in dB, applied from the first frame, and center of the range; clamped to ±24
+	RangeDB    float64     // the gain stays within SeedDB ± RangeDB, clamped to [0, 24]; <= 0 → outLevelDefaultRangeDB
+	State      *LevelState // if not nil: the correction (gain − SeedDB) is read at construction and written at every step
 }
 
 const (
@@ -95,6 +96,12 @@ func newOutLevel(sampleRate float64, channels int, s outLevelSettings) *outLevel
 	}
 	s.RangeDB = math.Min(outLevelMaxDB, s.RangeDB)
 
+	// a controller that takes over from another one (Switcher.Swap) starts from the correction it had reached
+	start := s.SeedDB
+	if s.State != nil {
+		start = math.Max(s.SeedDB-s.RangeDB, math.Min(s.SeedDB+s.RangeDB, s.SeedDB+s.State.CorrectionDB()))
+	}
+
 	hop := int(math.Round(loudnessHopMs / 1000 * sampleRate))
 	if hop < 1 {
 		hop = 1
@@ -104,8 +111,8 @@ func newOutLevel(sampleRate float64, channels int, s outLevelSettings) *outLevel
 		hop:        hop,
 		stepS:      loudnessHopMs / 1000,
 		s:          s,
-		goalDB:     s.SeedDB,
-		gLin:       math.Pow(10, s.SeedDB/20),
+		goalDB:     start,
+		gLin:       math.Pow(10, start/20),
 		gateEnergy: math.Pow(10, (outLevelGateLUFS-lufsOffset)/10),
 	}
 	sh, hp := kWeighting(sampleRate)
@@ -202,6 +209,9 @@ func (l *outLevel) endStep(energy float64) {
 			delta = 0
 		}
 		l.goalDB = math.Max(l.s.SeedDB-l.s.RangeDB, math.Min(l.s.SeedDB+l.s.RangeDB, l.goalDB+delta))
+	}
+	if l.s.State != nil {
+		l.s.State.set(l.goalDB - l.s.SeedDB)
 	}
 	if l.goalDB == cur {
 		return

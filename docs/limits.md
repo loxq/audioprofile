@@ -4,6 +4,7 @@
 
 
 - The output-level regulation (`ApplyProfileToTarget`) is only in the library: `live.Pipeline`, the command and the panel do not expose it yet.
+- Across a profile change, the regulation carries over the correction it had reached (`LevelTarget.State`), not a loudness: a new profile whose own offset is less accurate than the previous one's starts with that gap added, and the loop then takes some seconds to take it out. This has not been measured on a change of profile, only on a change of settings and of target.
 - The regulation holds the mean of the short-term loudness (3 s windows, in dB), not the integrated loudness of a track: on the two tracks measured, the integrated loudness of the output reads 0.15 to 0.64 LU above the target (see [Steering the output level](profiles.md#steering-the-output-level)). Material that is mostly under −50 LUFS (fewer than 1 s of signal in the 3 s window) is not regulated: the gain stays where it is. The correction is limited to ±6 dB around its starting value by default, and it has not been judged by ear (pumping, speed of the correction).
 - Keeping the level (`ApplyProfileAtLevel`) relies on an average gap per profile, measured on five tracks: it is neither an R128 normalization nor a per-track guarantee.
 - No handling of WAV headers or of formats other than s16le.
