@@ -1,8 +1,8 @@
-// Package panel est le panneau de réglage : un serveur HTTP local et une page de curseurs qui règlent, en
-// écoutant, le traitement d'un flux audio.
+// Package panel is the tuning panel: a local HTTP server and a page of sliders that tune, by
+// listening, the processing of an audio stream.
 //
-// Le paquet ne sait que parler HTTP et décrire ce que règle la page (State, Schema). Ce qu'un état veut dire (quel
-// profil, quelles bornes, comment fabriquer la chaîne de traitement) est le travail de l'hôte, qui implémente Backend.
+// The package only knows how to speak HTTP and describe what the page tunes (State, Schema). What a state means (which
+// profile, which bounds, how to build the processing chain) is the job of the host, which implements Backend.
 package panel
 
 import (
@@ -22,45 +22,45 @@ import (
 //go:embed panel.html
 var page []byte
 
-// Backend est ce que l'hôte fournit au panneau.
+// Backend is what the host provides to the panel.
 type Backend interface {
-	// Schema décrit les paramètres : bornes des curseurs, effets, noms des profils et des amplis.
+	// Schema describes the parameters: slider bounds, effects, names of the profiles and amps.
 	Schema() Schema
-	// State donne l'état actuel, celui que la page affiche au chargement.
+	// State gives the current state, the one the page displays on load.
 	State() State
-	// Apply vérifie un nouvel état et, s'il est valable, le met en œuvre. Une erreur est affichée à l'utilisateur et
-	// laisse l'état précédent en place.
+	// Apply checks a new state and, if it is valid, puts it into effect. An error is shown to the user and
+	// leaves the previous state in place.
 	Apply(State) error
-	// Preset donne les réglages de départ d'un profil (kind KindProfile) ou d'un ampli (KindAmp) ; une erreur si le nom
-	// est inconnu.
+	// Preset gives the starting settings of a profile (kind KindProfile) or an amp (KindAmp); an error if the name
+	// is unknown.
 	Preset(kind, name string) (*Profile, *Amp, error)
-	// Export écrit l'état actuel sous une forme à garder (le YAML d'un profil, la ligne de commande équivalente).
+	// Export writes the current state in a form worth keeping (the YAML of a profile, the equivalent command line).
 	Export() (string, error)
 }
 
-// Metered est un Backend qui mesure le flux : la page affiche alors des vumètres, la sonie et le spectre, avant et après
-// le traitement. Le Backend renvoie les mesures actuelles (ok faux tant qu'il n'y en a pas) ; la page les reçoit par un
-// flux d'événements, une vingtaine de fois par seconde.
+// Metered is a Backend that measures the stream: the page then shows VU meters, the loudness and the spectrum, before and after
+// the processing. The Backend returns the current measurements (ok false while there are none); the page receives them through an
+// event stream, about twenty times per second.
 type Metered interface {
 	Backend
 	Meters() (frame MeterFrame, ok bool)
 }
 
-// meterInterval est le délai entre deux images de mesures (une variable pour les tests).
+// meterInterval is the delay between two frames of measurements (a variable for the tests).
 var meterInterval = 40 * time.Millisecond
 
 const maxBody = 1 << 20
 
-// Handler renvoie le gestionnaire HTTP du panneau.
+// Handler returns the HTTP handler of the panel.
 //
-// Le serveur n'a pas d'authentification : il ne parle qu'à une page de la même origine. Les requêtes avec une origine
-// étrangère sont refusées, et les modifications n'acceptent que du JSON (ce qui impose une requête préalable aux pages
-// d'un autre site). Pour se protéger du rebond DNS sur une adresse de bouclage, voir Serve.
+// The server has no authentication: it only talks to a page of the same origin. Requests with a foreign origin
+// are refused, and modifications only accept JSON (which forces a preflight request on the pages
+// of another site). To protect against DNS rebinding on a loopback address, see Serve.
 func Handler(b Backend) http.Handler {
 	return handler(b, nil)
 }
 
-// handler est Handler avec, en plus, un filtre sur l'en-tête Host (nil : aucun).
+// handler is Handler with, in addition, a filter on the Host header (nil: none).
 func handler(b Backend, allowHost func(host string) bool) http.Handler {
 	schema := b.Schema()
 	mux := http.NewServeMux()
@@ -83,7 +83,7 @@ func handler(b Backend, allowHost func(host string) bool) http.Handler {
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, b.State()) })
 	mux.HandleFunc("PUT /api/state", func(w http.ResponseWriter, r *http.Request) {
 		if mt := strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]); mt != "application/json" {
-			fail(w, http.StatusUnsupportedMediaType, errors.New("Content-Type doit être application/json"))
+			fail(w, http.StatusUnsupportedMediaType, errors.New("Content-Type must be application/json"))
 			return
 		}
 		var s State
@@ -123,12 +123,12 @@ func handler(b Backend, allowHost func(host string) bool) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if allowHost != nil && !allowHost(r.Host) {
-			http.Error(w, "hôte refusé", http.StatusForbidden)
+			http.Error(w, "host refused", http.StatusForbidden)
 			return
 		}
 		if o := r.Header.Get("Origin"); o != "" {
 			if u, err := url.Parse(o); err != nil || u.Host != r.Host {
-				http.Error(w, "origine refusée", http.StatusForbidden)
+				http.Error(w, "origin refused", http.StatusForbidden)
 				return
 			}
 		}
@@ -136,8 +136,8 @@ func handler(b Backend, allowHost func(host string) bool) http.Handler {
 	})
 }
 
-// loopbackHost accepte les noms d'hôte d'une adresse de bouclage : une page d'un autre site qui ferait pointer son
-// nom vers 127.0.0.1 (rebond DNS) présente son propre nom dans Host et est refusée.
+// loopbackHost accepts the host names of a loopback address: a page from another site that points its
+// name to 127.0.0.1 (DNS rebinding) presents its own name in Host and is refused.
 func loopbackHost(host string) bool {
 	h, _, err := net.SplitHostPort(host)
 	if err != nil {
@@ -147,11 +147,11 @@ func loopbackHost(host string) bool {
 	return h == "localhost" || h == "127.0.0.1" || h == "::1"
 }
 
-// Serve écoute sur addr (« 127.0.0.1:8080 », ou « 127.0.0.1:0 » pour un port libre) et sert le panneau. Il renvoie
-// l'URL de la page et la fonction qui arrête le serveur (sûre à appeler plusieurs fois).
+// Serve listens on addr ("127.0.0.1:8080", or "127.0.0.1:0" for a free port) and serves the panel. It returns
+// the URL of the page and the function that stops the server (safe to call several times).
 //
-// Sur une adresse de bouclage, les requêtes dont l'hôte n'est pas localhost, 127.0.0.1 ou ::1 sont refusées (rebond DNS).
-// Sur toute autre adresse, rien ne protège le panneau : ne l'exposez pas sur un réseau.
+// On a loopback address, requests whose host is not localhost, 127.0.0.1 or ::1 are refused (DNS rebinding).
+// On any other address, nothing protects the panel: do not expose it on a network.
 func Serve(addr string, b Backend) (pageURL string, stop func(), err error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -168,18 +168,18 @@ func Serve(addr string, b Backend) (pageURL string, stop func(), err error) {
 	return fmt.Sprintf("http://%s/", ln.Addr()), func() { once.Do(func() { srv.Close(); <-done }) }, nil
 }
 
-// serveMeters envoie les mesures au client comme un flux d'événements (Server-Sent Events) : une ligne « data: » en JSON
-// par image, jusqu'à ce que le client parte. Un client lent ne ralentit rien : il reçoit l'image du moment, pas le retard.
+// serveMeters sends the measurements to the client as an event stream (Server-Sent Events): a JSON "data:" line
+// per frame, until the client leaves. A slow client slows nothing down: it receives the current frame, not the backlog.
 func serveMeters(w http.ResponseWriter, r *http.Request, b Metered) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "flux d'événements non pris en charge", http.StatusInternalServerError)
+		http.Error(w, "event stream not supported", http.StatusInternalServerError)
 		return
 	}
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
-	h.Set("X-Accel-Buffering", "no") // pas de tampon dans un proxy nginx
+	h.Set("X-Accel-Buffering", "no") // no buffer in an nginx proxy
 	io.WriteString(w, "retry: 1000\n\n")
 	flusher.Flush()
 	tick := time.NewTicker(meterInterval)
@@ -195,7 +195,7 @@ func serveMeters(w http.ResponseWriter, r *http.Request, b Metered) {
 			continue
 		}
 		data, err := json.Marshal(frame)
-		if err != nil { // une valeur non finie : on saute l'image plutôt que de couper le flux
+		if err != nil { // a non-finite value: we skip the frame rather than cut the stream
 			continue
 		}
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {

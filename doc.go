@@ -1,63 +1,63 @@
-// Package audioprofile est une bibliothèque de briques de traitement audio composables pour Go, avec quelques
-// préréglages bien sentis. Chaque brique prend un flux PCM et en renvoie un autre, au fil de l'eau, sans charger le
-// fichier en mémoire.
+// Package audioprofile is a library of composable audio processing blocks for Go, with a few carefully tuned
+// presets. Each block takes a PCM stream and returns another one, on the fly, without loading the file into
+// memory.
 //
-// # Le principe
+// # The principle
 //
-// Toutes les briques ont la même forme : elles prennent un [io.Reader] PCM, la fréquence d'échantillonnage et le
-// nombre de canaux, et renvoient un [io.Reader]. Elles s'enchaînent donc comme des filtres :
+// All blocks have the same shape: they take a PCM [io.Reader], the sample rate and the number of channels, and
+// return an [io.Reader]. They chain together like filters:
 //
 //	r := audioprofile.HighPassFilter(src, 44100, 2, 80, 2)
 //	r = audioprofile.Compressor(r, 44100, 2, audioprofile.CompressorSettings{ThresholdDB: -18, Ratio: 3, AttackMs: 10, ReleaseMs: 120})
 //	r = audioprofile.Limiter(r, 44100, 2, audioprofile.LimiterSettings{CeilingDB: -1})
 //
-// Rien n'est calculé avant qu'on lise r. Un état de filtre est tenu par canal : mono, stéréo et multicanal
-// fonctionnent. Quand un réglage est sans effet (intensité nulle, mix nul, fréquence d'échantillonnage nulle), le
-// flux est renvoyé tel quel, et la longueur de sortie est celle de l'entrée.
+// Nothing is computed until r is read. Filter state is kept per channel: mono, stereo and multichannel all work.
+// When a setting has no effect (zero intensity, zero mix, zero sample rate), the stream is returned as is, and the
+// output length equals the input length.
 //
-// # Le format
+// # The format
 //
-// PCM 16 bits signé, little-endian, entrelacé (s16le), sans en-tête : ni WAV, ni autre conteneur. Une éventuelle
-// trame incomplète en fin de flux est ignorée.
+// 16-bit signed PCM, little-endian, interleaved (s16le), with no header: no WAV, no other container. An incomplete
+// frame at the end of the stream is ignored.
 //
-// # Les profils
+// # Profiles
 //
-// [ApplyProfile] applique un profil prédéfini (Rock, Pop, Jazz, Tube, les profils radio…) avec une intensité réglable.
-// [Profile.Settings] donne ses réglages complets, qu'on modifie avant de les appliquer avec [ApplyProfileSettings].
-// [ApplyProfileAtLevel] applique un profil à une source de sonie connue (des fichiers normalisés) et rend le flux à ce
-// niveau.
-// [TubeAmp] et ses préréglages ([AmpClean], [AmpCrunch], [AmpLead]) simulent un ampli à tubes.
+// [ApplyProfile] applies a predefined profile (Rock, Pop, Jazz, Tube, the radio profiles…) with an adjustable intensity.
+// [Profile.Settings] gives its full settings, which you can modify before applying them with [ApplyProfileSettings].
+// [ApplyProfileAtLevel] applies a profile to a source of known loudness (normalized files) and returns the stream at
+// that level.
+// [TubeAmp] and its presets ([AmpClean], [AmpCrunch], [AmpLead]) simulate a tube amplifier.
 //
-// # Les briques
+// # The blocks
 //
-//   - égalisation : [Equalizer], [HighPassFilter], [LowPassFilter], [NotchFilter], [BassBoost], [MidBoost], [TrebleBoost]
-//   - dynamique : [Compressor], [ParallelCompressor], [MultibandCompressor], [Limiter], [Gate], [DeEsser], [TransientShaper]
-//   - couleur : [TubeAmp], [Exciter], [LoFi]
-//   - modulation, écho, réverbération : [Chorus], [Flanger], [Delay], [Reverb]
-//   - image stéréo : [StereoWidth], [Crossfeed]
+//   - equalization: [Equalizer], [HighPassFilter], [LowPassFilter], [NotchFilter], [BassBoost], [MidBoost], [TrebleBoost]
+//   - dynamics: [Compressor], [ParallelCompressor], [MultibandCompressor], [Limiter], [Gate], [DeEsser], [TransientShaper]
+//   - color: [TubeAmp], [Exciter], [LoFi]
+//   - modulation, echo, reverb: [Chorus], [Flanger], [Delay], [Reverb]
+//   - stereo image: [StereoWidth], [Crossfeed]
 //
-// # Mesurer et comparer
+// # Measuring and comparing
 //
-// [MeasureLoudness] et [LoudnessMeter] mesurent la sonie (EBU R128). [NormalizeLoudness] amène un morceau à une sonie
-// cible sous un plafond de crêtes. [MatchGains], [ApplyGain] et [Alternate] comparent l'original et le traité à sonie
-// égale, sans que le plus fort l'emporte.
+// [MeasureLoudness] and [LoudnessMeter] measure loudness (EBU R128). [NormalizeLoudness] brings a track to a target
+// loudness under a peak ceiling. [MatchGains], [ApplyGain] and [Alternate] compare the original and the processed
+// signal at equal loudness, so that the louder one does not win.
 //
-// [Meter] mesure un flux en continu, sans le modifier : crête et niveau efficace par canal, sonie momentanée et à court
-// terme, spectre en 64 bandes. Un Meter avant la chaîne et un après montrent ce qu'elle fait : c'est la base d'un
-// vumètre, d'un analyseur, ou de la surveillance d'une radio. [BandsResponse] et [ProfileSettings.EQResponse] donnent
-// la courbe de l'égaliseur, à tracer sur ce spectre.
+// [Meter] measures a stream continuously, without modifying it: peak and RMS level per channel, momentary and
+// short-term loudness, spectrum in 64 bands. A Meter before the chain and one after it show what the chain does: this
+// is the basis of a VU meter, an analyzer, or radio monitoring. [BandsResponse] and [ProfileSettings.EQResponse] give
+// the equalizer curve, to be drawn over this spectrum.
 //
-// # Régler en direct
+// # Tuning live
 //
-// [Switcher] est un flux dont la chaîne se remplace en cours de lecture, sans clic : la nouvelle chaîne est mise en
-// régime sur l'historique, puis un fondu enchaîné passe de l'ancienne à la nouvelle. C'est la base du réglage à
-// l'oreille. Autour de lui, des paquets séparés fournissent l'outillage, à garder en développement :
+// [Switcher] is a stream whose chain can be replaced during playback, without clicks: the new chain is warmed up on
+// the history, then a crossfade goes from the old chain to the new one. It is the basis of tuning by ear. Around it,
+// separate packages provide the tooling, to be kept for development:
 //
-//   - github.com/loxq/audioprofile/fx : les effets par nom, "delay:time=300" devient un effet construit et vérifié ;
-//   - github.com/loxq/audioprofile/config : le fichier de réglages YAML ;
-//   - github.com/loxq/audioprofile/live : la chaîne demandée, le rechargement à chaud du fichier, le panneau branché ;
-//   - github.com/loxq/audioprofile/panel : le panneau web de curseurs.
+//   - github.com/loxq/audioprofile/fx: effects by name, "delay:time=300" becomes a built and validated effect;
+//   - github.com/loxq/audioprofile/config: the YAML settings file;
+//   - github.com/loxq/audioprofile/live: the requested chain, hot reloading of the file, the wired-up panel;
+//   - github.com/loxq/audioprofile/panel: the web panel of sliders.
 //
-// Ce paquet n'a aucune dépendance externe. La documentation détaillée de chaque brique est dans le dossier docs/ du
-// dépôt, et les exemples de cette page sont des tests : ils sont exécutés avec le reste.
+// This package has no external dependency. The detailed documentation of each block is in the docs/ folder of the
+// repository, and the examples on this page are tests: they run with the rest.
 package audioprofile

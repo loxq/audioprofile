@@ -3,24 +3,24 @@ package audioprofile
 import "math"
 
 const (
-	maxDriveDB  = 24.0 // drive maximal accepté
-	maxOutputDB = 24.0 // |gain de sortie| maximal accepté
-	maxBias     = 1.0  // |asymétrie| maximale acceptée
+	maxDriveDB  = 24.0 // maximum accepted drive
+	maxOutputDB = 24.0 // maximum accepted |output gain|
+	maxBias     = 1.0  // maximum accepted |asymmetry|
 
-	oversample   = 4    // facteur de suréchantillonnage de l'étage non linéaire
-	oversampleHz = 0.43 // coupure des filtres de suréchantillonnage, en fraction de la fréquence d'échantillonnage
-	dcCutoffHz   = 7.0  // coupure du filtre anti-continu (quand l'étage est asymétrique)
-	maxStages    = 4    // nombre maximal d'étages en cascade
-	couplingHz   = 30.0 // coupure du filtre de couplage entre deux étages
-	ceilingKnee  = 0.9  // au-delà (en valeur normalisée), le plafond doux de la saturation arrondit les pics
+	oversample   = 4    // oversampling factor of the nonlinear stage
+	oversampleHz = 0.43 // cutoff of the oversampling filters, as a fraction of the sample rate
+	dcCutoffHz   = 7.0  // cutoff of the DC-blocking filter (when the stage is asymmetric)
+	maxStages    = 4    // maximum number of cascaded stages
+	couplingHz   = 30.0 // cutoff of the coupling filter between two stages
+	ceilingKnee  = 0.9  // beyond this (in normalized value), the soft ceiling of the saturation rounds the peaks
 )
 
-// ceilingTop est l'asymptote des plafonds doux : deux pas de quantification sous
-// la pleine échelle, pour que la sortie arrondie en int16 ne touche jamais ±32767.
+// ceilingTop is the asymptote of the soft ceilings: two quantization steps below
+// full scale, so that the output rounded to int16 never touches ±32767.
 const ceilingTop = 1 - 2.0/32768
 
-// softCeilingAt arrondit les pics au-delà de knee et les fait tendre vers
-// ceilingTop sans l'atteindre : continue, de pente 1 au genou.
+// softCeilingAt rounds the peaks beyond knee and makes them tend toward
+// ceilingTop without reaching it: continuous, with slope 1 at the knee.
 func softCeilingAt(x, knee float64) float64 {
 	a := math.Abs(x)
 	if a <= knee {
@@ -30,22 +30,22 @@ func softCeilingAt(x, knee float64) float64 {
 	return math.Copysign(knee+span*math.Tanh((a-knee)/span), x)
 }
 
-// softCeiling est softCeilingAt au genou ceilingKnee.
+// softCeiling is softCeilingAt at the ceilingKnee knee.
 func softCeiling(x float64) float64 { return softCeilingAt(x, ceilingKnee) }
 
-// butterworth8Q donne les facteurs Q des 4 sections d'un filtre de Butterworth d'ordre 8
+// butterworth8Q gives the Q factors of the 4 sections of an 8th-order Butterworth filter
 // (Q = 1 / (2·sin((2k−1)π/16))).
 var butterworth8Q = [4]float64{0.5098, 0.6013, 0.9000, 2.5629}
 
-// saturation décrit l'étage de saturation d'un profil. Un champ nul = sans effet.
+// saturation describes the saturation stage of a profile. A zero field = no effect.
 type saturation struct {
-	driveDB  float64 // gain poussé dans la saturation (plus c'est haut, plus le grain est marqué)
-	bias     float64 // asymétrie β : 0 = symétrique (harmoniques impaires), > 0 ajoute des harmoniques paires
-	outputDB float64 // gain de sortie final, pour régler le niveau après saturation
-	stages   int     // étages en cascade (0 ou 1 = un seul) ; le drive est réparti entre eux
+	driveDB  float64 // gain pushed into the saturation (the higher, the more pronounced the grain)
+	bias     float64 // asymmetry β: 0 = symmetric (odd harmonics), > 0 adds even harmonics
+	outputDB float64 // final output gain, to set the level after saturation
+	stages   int     // cascaded stages (0 or 1 = a single one); the drive is shared among them
 }
 
-// highPass1 : filtre passe-haut du premier ordre (condensateur de couplage).
+// highPass1: first-order high-pass filter (coupling capacitor).
 type highPass1 struct{ r, x, y float64 }
 
 func (h *highPass1) process(x float64) float64 {
@@ -54,54 +54,54 @@ func (h *highPass1) process(x float64) float64 {
 	return y
 }
 
-// saturator applique une saturation douce de type tube, puis un gain de sortie.
-// Il garde un état (filtres de suréchantillonnage, filtre anti-continu) : il en
-// faut donc une instance par canal.
+// saturator applies a soft tube-type saturation, then an output gain.
+// It keeps state (oversampling filters, DC-blocking filter): one
+// instance per channel is therefore needed.
 //
-// Avec g = 10^(driveDB/20) et une asymétrie β, sur x normalisé dans [-1, 1] :
+// With g = 10^(driveDB/20) and an asymmetry β, on x normalized to [-1, 1]:
 //
 //	f(x) = tanh(g·x + β) − tanh(β)
 //
-// puis normalisation pour que la pleine échelle reste à la pleine échelle.
-// Le terme tanh(β) garantit f(0) = 0 (le silence reste le silence). Avec
-// β = 0 la courbe est symétrique (harmoniques impaires seulement) ; avec β > 0
-// elle est asymétrique, comme celle d'un tube, et ajoute des harmoniques paires
-// (2e, 4e…), perçues comme plus chaudes. Un filtre passe-haut retire alors la
-// composante continue que l'asymétrie fait apparaître.
+// then normalization so that full scale stays at full scale.
+// The tanh(β) term guarantees f(0) = 0 (silence stays silence). With
+// β = 0 the curve is symmetric (odd harmonics only); with β > 0
+// it is asymmetric, like that of a tube, and adds even harmonics
+// (2nd, 4th…), perceived as warmer. A high-pass filter then removes the
+// DC component that the asymmetry introduces.
 //
-// β est exprimé dans l'argument de tanh, donc indépendant du drive : le gain des
-// petits signaux vaut g·sech²(β) (au facteur de normalisation près) et ne
-// s'effondre pas quand on augmente le drive. (Un biais exprimé dans le domaine
-// d'entrée, tanh(g·(x+b)), repousserait au contraire le point de fonctionnement
-// dans la zone saturée à mesure que g grandit : sech²(g·b) → 0.)
+// β is expressed in the argument of tanh, hence independent of the drive: the gain of
+// small signals is g·sech²(β) (up to the normalization factor) and does not
+// collapse when the drive is raised. (A bias expressed in the input domain,
+// tanh(g·(x+b)), would on the contrary push the operating point
+// into the saturated zone as g grows: sech²(g·b) → 0.)
 //
-// La sortie d'une onde saturée, une fois limitée en bande, peut dépasser la
-// pleine échelle (la fondamentale d'une onde carrée vaut 4/π ≈ 1,27 fois son
-// sommet, et le filtrage supprime les harmoniques qui la maintenaient en
-// dessous). Un plafond doux (softCeiling) arrondit ces pics au lieu de les
-// laisser écrêter net en fin de chaîne.
+// The output of a saturated wave, once band-limited, can exceed
+// full scale (the fundamental of a square wave is 4/π ≈ 1.27 times its
+// peak, and the filtering removes the harmonics that kept it
+// below). A soft ceiling (softCeiling) rounds these peaks instead of
+// letting them clip hard at the end of the chain.
 //
-// La non-linéarité s'exécute à oversample × la fréquence d'échantillonnage,
-// entre deux filtres passe-bas d'ordre 8 (coupure 0,43·fs) : les harmoniques
-// qui dépasseraient Nyquist sont atténuées avant de se replier (aliasing)
-// dans le spectre audible. Ces filtres arrondissent légèrement les aigus
-// extrêmes (voir README).
+// The nonlinearity runs at oversample × the sample rate,
+// between two 8th-order low-pass filters (cutoff 0.43·fs): harmonics
+// that would exceed Nyquist are attenuated before folding back (aliasing)
+// into the audible spectrum. These filters slightly round off the extreme
+// treble (see README).
 type saturator struct {
-	drive   float64 // g ; 0 = pas de saturation (gain de sortie seul)
+	drive   float64 // g; 0 = no saturation (output gain only)
 	bias    float64
 	biasOff float64 // tanh(β)
-	norm    float64 // normalisation de la pleine échelle
-	out     float64 // gain de sortie linéaire
+	norm    float64 // full-scale normalization
+	out     float64 // linear output gain
 
-	up, down [4]biquad // filtres de suréchantillonnage / décimation
+	up, down [4]biquad // oversampling / decimation filters
 	stages   int
-	coupling [maxStages - 1]highPass1 // couplage entre étages, à la fréquence suréchantillonnée
+	coupling [maxStages - 1]highPass1 // coupling between stages, at the oversampled rate
 	dcBlock  bool
-	dc       highPass1 // anti-continu en sortie, à la fréquence d'origine
+	dc       highPass1 // DC blocker at the output, at the original rate
 }
 
-// newSaturators renvoie un saturateur par canal, ou nil si l'étage est sans effet
-// (drive nul et gain de sortie nul) ou invalide (NaN).
+// newSaturators returns one saturator per channel, or nil if the stage has no effect
+// (zero drive and zero output gain) or is invalid (NaN).
 func newSaturators(fs float64, channels int, s saturation) []*saturator {
 	if fs <= 0 || channels < 1 || math.IsNaN(s.driveDB) || math.IsNaN(s.outputDB) || math.IsNaN(s.bias) {
 		return nil
@@ -117,7 +117,7 @@ func newSaturators(fs float64, channels int, s saturation) []*saturator {
 		if s.stages > 1 {
 			proto.stages = min(s.stages, maxStages)
 		}
-		proto.drive = math.Pow(10, driveDB/float64(proto.stages)/20) // drive réparti entre les étages
+		proto.drive = math.Pow(10, driveDB/float64(proto.stages)/20) // drive shared among the stages
 		proto.bias = math.Max(-maxBias, math.Min(maxBias, s.bias))
 		proto.biasOff = math.Tanh(proto.bias)
 		raw := func(x float64) float64 { return math.Tanh(proto.drive*x+proto.bias) - proto.biasOff }
@@ -139,18 +139,18 @@ func newSaturators(fs float64, channels int, s saturation) []*saturator {
 	}
 	sats := make([]*saturator, channels)
 	for i := range sats {
-		c := proto // copie : chaque canal a ses propres états
+		c := proto // copy: each channel has its own states
 		sats[i] = &c
 	}
 	return sats
 }
 
-// shape est la courbe de saturation statique, sur x normalisé.
+// shape is the static saturation curve, on normalized x.
 func (s *saturator) shape(x float64) float64 {
 	return (math.Tanh(s.drive*x+s.bias) - s.biasOff) * s.norm
 }
 
-// apply traite un échantillon exprimé dans l'échelle int16.
+// apply processes a sample expressed on the int16 scale.
 func (s *saturator) apply(y float64) float64 {
 	x := y / 32768
 	if s.drive > 0 {
@@ -158,24 +158,24 @@ func (s *saturator) apply(y float64) float64 {
 		for k := 0; k < oversample; k++ {
 			u := 0.0
 			if k == 0 {
-				u = x * oversample // insertion de zéros, compensée par le facteur
+				u = x * oversample // zero insertion, compensated by the factor
 			}
 			for i := range s.up {
 				u = s.up[i].process(u)
 			}
 			for st := 0; st < s.stages; st++ {
-				u = -s.shape(u) // un étage à tube inverse la phase
+				u = -s.shape(u) // a tube stage inverts the phase
 				if st < s.stages-1 {
-					u = s.coupling[st].process(u) // couplage : retire la continue entre étages
+					u = s.coupling[st].process(u) // coupling: removes the DC between stages
 				}
 			}
 			if s.stages%2 == 1 {
-				u = -u // nombre impair d'étages : on rétablit la polarité d'origine
+				u = -u // odd number of stages: restore the original polarity
 			}
 			for i := range s.down {
 				u = s.down[i].process(u)
 			}
-			o = u // décimation : on garde la dernière sortie du groupe
+			o = u // decimation: keep the last output of the group
 		}
 		x = o
 		if s.dcBlock {

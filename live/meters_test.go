@@ -10,8 +10,8 @@ import (
 	"github.com/loxq/audioprofile/panel"
 )
 
-// meteredTuner monte une chaîne mesurée avant et après, comme le fait un programme qui branche le panneau : un Meter sur
-// la source, un Meter sur le flux traité, et le Tuner qui les connaît.
+// meteredTuner sets up a chain measured before and after, as a program that plugs in the panel does: a Meter on
+// the source, a Meter on the processed stream, and the Tuner that knows them.
 func meteredTuner(t *testing.T, pl Pipeline, in []byte) (*Tuner, io.Reader) {
 	t.Helper()
 	pl.Rate, pl.Channels, pl.Intensity = 44100, 2, 1
@@ -32,20 +32,20 @@ func meteredTuner(t *testing.T, pl Pipeline, in []byte) (*Tuner, io.Reader) {
 func TestTunerWithoutMetersDoesNotMeasure(t *testing.T) {
 	p, _ := newTestTuner(t, nil, Pipeline{}, pcm(100, 1000, 2))
 	if _, ok := p.Meters(); ok {
-		t.Error("sans SetMeters, Meters doit renvoyer ok = faux")
+		t.Error("without SetMeters, Meters must return ok = false")
 	}
 	if f := p.Schema().MeterFreqs; len(f) != 0 {
-		t.Errorf("sans mesure, le schéma ne doit pas annoncer de bandes : %v", f)
+		t.Errorf("without measurement, the schema must not announce bands: %v", f)
 	}
 }
 
-// Le Tuner mesure l'entrée et la sortie ; un réglage fait par le panneau se lit dans l'écart entre les deux.
+// The Tuner measures the input and the output; a setting made by the panel can be read in the gap between the two.
 func TestTunerMetersShowWhatTheChainDoes(t *testing.T) {
-	in := pcm(1000, 3*44100, 2) // sinus d'amplitude 8000
+	in := pcm(1000, 3*44100, 2) // sine of amplitude 8000
 	tuner, out := meteredTuner(t, Pipeline{}, in)
 
 	if f := tuner.Schema().MeterFreqs; len(f) != 64 {
-		t.Fatalf("bandes annoncées : %d", len(f))
+		t.Fatalf("bands announced: %d", len(f))
 	}
 	head := make([]byte, 4*44100)
 	if _, err := io.ReadFull(out, head); err != nil {
@@ -53,21 +53,21 @@ func TestTunerMetersShowWhatTheChainDoes(t *testing.T) {
 	}
 	f, ok := tuner.Meters()
 	if !ok {
-		t.Fatal("pas de mesure")
+		t.Fatal("no measurement")
 	}
 	want := 20 * math.Log10(8000.0/32768)
-	for side, s := range map[string]panel.MeterSide{"entrée": f.In, "sortie": f.Out} {
+	for side, s := range map[string]panel.MeterSide{"input": f.In, "output": f.Out} {
 		if math.Abs(s.PeakDB[0]-want) > 0.1 || len(s.PeakDB) != 2 || len(s.Spectrum) != 64 {
-			t.Errorf("%s : crête %v, attendu %.2f ; %d bandes", side, s.PeakDB, want, len(s.Spectrum))
+			t.Errorf("%s: peak %v, want %.2f; %d bands", side, s.PeakDB, want, len(s.Spectrum))
 		}
 	}
 	if len(f.Curve) != 0 {
-		t.Errorf("sans traitement, pas de courbe : %v", f.Curve)
+		t.Errorf("without processing, no curve: %v", f.Curve)
 	}
 
-	// un gain de −12 dB réglé depuis le panneau : la sortie baisse de 12 dB, l'entrée ne bouge pas
+	// a −12 dB gain set from the panel: the output drops by 12 dB, the input does not move
 	st := tuner.State()
-	st.Kind, st.Name, st.Profile = panel.KindProfile, "reglage", &panel.Profile{Bands: []panel.Band{{Type: "gain", Gain: -12}}}
+	st.Kind, st.Name, st.Profile = panel.KindProfile, "tuned", &panel.Profile{Bands: []panel.Band{{Type: "gain", Gain: -12}}}
 	if err := tuner.Apply(st); err != nil {
 		t.Fatal(err)
 	}
@@ -76,21 +76,21 @@ func TestTunerMetersShowWhatTheChainDoes(t *testing.T) {
 	}
 	f, _ = tuner.Meters()
 	if d := f.Out.PeakDB[0] - f.In.PeakDB[0]; math.Abs(d+12) > 0.5 {
-		t.Errorf("écart sortie − entrée : %.2f dB, attendu −12", d)
+		t.Errorf("output − input gap: %.2f dB, want −12", d)
 	}
 	if len(f.Curve) != 64 {
-		t.Fatalf("courbe : %d points", len(f.Curve))
+		t.Fatalf("curve: %d points", len(f.Curve))
 	}
 	for i, g := range f.Curve {
-		if math.Abs(g+12) > 0.01 { // un gain global : plat à −12 dB
-			t.Errorf("courbe[%d] = %.3f dB, attendu −12", i, g)
+		if math.Abs(g+12) > 0.01 { // a global gain: flat at −12 dB
+			t.Errorf("curve[%d] = %.3f dB, want −12", i, g)
 			break
 		}
 	}
 }
 
-// La courbe est celle de l'égaliseur du profil en vigueur, à l'intensité en vigueur ; rien pour un ampli, l'original ou
-// une chaîne sans profil.
+// The curve is that of the equalizer of the profile in force, at the intensity in force; nothing for an amp, the original or
+// a chain without a profile.
 func TestTunerMeterCurve(t *testing.T) {
 	tuner, _ := meteredTuner(t, Pipeline{Profile: "rock"}, pcm(200, 4410, 2))
 	freqs := tuner.Schema().MeterFreqs
@@ -98,19 +98,19 @@ func TestTunerMeterCurve(t *testing.T) {
 	ps, _ := tuner.cfg.Profile("rock")
 	want := ps.EQResponse(44100, 1, freqs)
 	if len(f.Curve) != len(want) {
-		t.Fatalf("courbe : %d points, attendu %d", len(f.Curve), len(want))
+		t.Fatalf("curve: %d points, want %d", len(f.Curve), len(want))
 	}
 	maxG := math.Inf(-1)
 	for i := range want {
 		if math.Abs(f.Curve[i]-want[i]) > 1e-9 {
-			t.Fatalf("courbe[%d] = %g, attendu %g", i, f.Curve[i], want[i])
+			t.Fatalf("curve[%d] = %g, want %g", i, f.Curve[i], want[i])
 		}
 		maxG = math.Max(maxG, f.Curve[i])
 	}
-	if maxG > 0.05 || maxG < -0.5 { // le gain automatique ramène le pic à 0 dB
-		t.Errorf("pic de la courbe du rock : %.2f dB", maxG)
+	if maxG > 0.05 || maxG < -0.5 { // the automatic gain brings the peak back to 0 dB
+		t.Errorf("peak of the rock curve: %.2f dB", maxG)
 	}
-	// l'intensité change la courbe
+	// the intensity changes the curve
 	st := tuner.State()
 	st.Intensity = 0.5
 	if err := tuner.Apply(st); err != nil {
@@ -118,14 +118,14 @@ func TestTunerMeterCurve(t *testing.T) {
 	}
 	half, _ := tuner.Meters()
 	if want := ps.EQResponse(44100, 0.5, freqs); math.Abs(half.Curve[10]-want[10]) > 1e-9 || half.Curve[10] == f.Curve[10] {
-		t.Errorf("intensité 0,5 : %g, attendu %g (et différent de %g)", half.Curve[10], want[10], f.Curve[10])
+		t.Errorf("intensity 0.5: %g, want %g (and different from %g)", half.Curve[10], want[10], f.Curve[10])
 	}
-	// l'original (A/B) et l'ampli : pas de courbe
+	// the original (A/B) and the amp: no curve
 	st = tuner.State()
 	st.Bypass = true
 	tuner.Apply(st)
 	if f, _ = tuner.Meters(); len(f.Curve) != 0 {
-		t.Errorf("original : %v", f.Curve)
+		t.Errorf("original: %v", f.Curve)
 	}
 	_, pa, _ := tuner.Preset(panel.KindAmp, "clean")
 	st = tuner.State()
@@ -134,6 +134,6 @@ func TestTunerMeterCurve(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f, _ = tuner.Meters(); len(f.Curve) != 0 {
-		t.Errorf("ampli : %v", f.Curve)
+		t.Errorf("ampli: %v", f.Curve)
 	}
 }

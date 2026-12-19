@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// endless relit data en boucle, sans allouer.
+// endless reads data in a loop, without allocating.
 type endless struct {
 	data []byte
 	pos  int
@@ -17,7 +17,7 @@ func (l *endless) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// allocsPerSecond lit r en régime établi et renvoie le nombre d'allocations par seconde de stéréo à 44,1 kHz.
+// allocsPerSecond reads r in steady state and returns the number of allocations per second of 44.1 kHz stereo.
 func allocsPerSecond(t *testing.T, r io.Reader) float64 {
 	t.Helper()
 	buf := make([]byte, 44100*4)
@@ -26,23 +26,23 @@ func allocsPerSecond(t *testing.T, r io.Reader) float64 {
 			t.Fatal(err)
 		}
 	}
-	for i := 0; i < 6; i++ { // le temps que les tampons prennent leur taille (historique du Switcher : 2 s)
+	for i := 0; i < 6; i++ { // time for the buffers to reach their size (Switcher history: 2 s)
 		read()
 	}
 	return testing.AllocsPerRun(20, read)
 }
 
-// Une diffusion ne doit pas allouer en régime établi : les tampons sont réutilisés d'un bloc à l'autre.
+// Streaming must not allocate in steady state: buffers are reused from one block to the next.
 func TestStreamingDoesNotAllocate(t *testing.T) {
 	src := func() io.Reader { return &endless{data: mtone(440, []float64{8000, 6000}, 44100, 44100)} }
 	for _, p := range Profiles() {
 		s := p.Settings()
 		for name, r := range map[string]io.Reader{
 			"profil": ApplyProfile(src(), 44100, 2, p, 1),
-			"niveau": ApplyProfileAtLevel(src(), 44100, 2, s, 1, -15),
+			"level":  ApplyProfileAtLevel(src(), 44100, 2, s, 1, -15),
 		} {
 			if n := allocsPerSecond(t, r); n > 0 {
-				t.Errorf("%s (%s) : %g allocations par seconde de son", p, name, n)
+				t.Errorf("%s (%s): %g allocations per second of sound", p, name, n)
 			}
 		}
 	}
@@ -51,11 +51,11 @@ func TestStreamingDoesNotAllocate(t *testing.T) {
 		return ApplyProfileAtLevel(r, 44100, 2, RadioHits.Settings(), 1, -15)
 	})
 	if n := allocsPerSecond(t, out.Wrap(sw)); n > 0 {
-		t.Errorf("Switcher et mesures : %g allocations par seconde de son", n)
+		t.Errorf("Switcher and meters: %g allocations per second of sound", n)
 	}
 }
 
-// Réutiliser les tampons ne doit rien changer au son, y compris avec des lectures de tailles très irrégulières.
+// Reusing buffers must not change the sound, including with very irregular read sizes.
 func TestBufferReuseKeepsOutput(t *testing.T) {
 	in := mtone(330, []float64{12000, 9000}, 44100, 30000)
 	build := func() io.Reader {
@@ -66,7 +66,7 @@ func TestBufferReuseKeepsOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, r := range map[string]io.Reader{
-		"chaîne":   build(),
+		"chain":    build(),
 		"Switcher": NewSwitcher(&sliceReader{b: in}, 44100, 2, func(s io.Reader) io.Reader { return ApplyProfileAtLevel(s, 44100, 2, RadioHits.Settings(), 1, -15) }),
 	} {
 		var got []byte
@@ -83,12 +83,12 @@ func TestBufferReuseKeepsOutput(t *testing.T) {
 			}
 		}
 		if string(got) != string(want) {
-			t.Errorf("%s : sortie différente (%d octets, attendu %d)", name, len(got), len(want))
+			t.Errorf("%s: different output (%d bytes, want %d)", name, len(got), len(want))
 		}
 	}
 }
 
-// sliceReader rend b par morceaux irréguliers.
+// sliceReader returns b in irregular pieces.
 type sliceReader struct {
 	b []byte
 	i int

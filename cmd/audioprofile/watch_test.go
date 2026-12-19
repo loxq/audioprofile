@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// syncBuf est un tampon utilisable par plusieurs goroutines.
+// syncBuf is a buffer usable by several goroutines.
 type syncBuf struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -28,10 +28,10 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 			return
 		}
 	}
-	t.Fatalf("délai dépassé : %s", what)
+	t.Fatalf("deadline exceeded: %s", what)
 }
 
-// rewrite remplace le contenu du fichier en changeant sûrement sa date de modification.
+// rewrite replaces the content of the file, surely changing its modification date.
 func rewrite(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -50,7 +50,7 @@ var (
 
 func rewriteCount() int { rewriteMu.Lock(); defer rewriteMu.Unlock(); rewrites++; return rewrites }
 
-// gatedReader rend data, mais s'arrête à cut jusqu'à ce que release soit fermé ; paused se ferme à l'arrêt.
+// gatedReader returns data, but stops at cut until release is closed; paused is closed when it stops.
 type gatedReader struct {
 	data    []byte
 	pos     int
@@ -76,7 +76,7 @@ func (g *gatedReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// amplitude renvoie l'amplitude maximale du premier canal sur les trames [from, to[ d'un flux stéréo.
+// amplitude returns the maximum amplitude of the first channel over the frames [from, to[ of a stereo stream.
 func amplitude(b []byte, from, to int) float64 {
 	m := 0.0
 	for i := from; i < to; i++ {
@@ -87,10 +87,10 @@ func amplitude(b []byte, from, to int) float64 {
 }
 
 func gainCfg(db string) string {
-	return "profiles:\n  reglage:\n    bands:\n      - {type: gain, gain: " + db + "}\n"
+	return "profiles:\n  tuned:\n    bands:\n      - {type: gain, gain: " + db + "}\n"
 }
 
-// Le réglage change en cours de flux : l'amplitude de la sortie suit le nouveau fichier, sans interruption.
+// The setting changes mid-stream: the output amplitude follows the new file, without interruption.
 func TestWatchEndToEnd(t *testing.T) {
 	const frames = 4 * 44100
 	in := pcm(100, frames, 2)
@@ -103,30 +103,30 @@ func TestWatchEndToEnd(t *testing.T) {
 	watchInterval = 5 * time.Millisecond
 	defer func() { watchInterval = old }()
 	go func() {
-		done <- run([]string{"-config", cfg, "-watch", "-profile", "reglage"}, g, &stdout, &stderr)
+		done <- run([]string{"-config", cfg, "-watch", "-profile", "tuned"}, g, &stdout, &stderr)
 	}()
 
 	<-g.paused
 	rewrite(t, cfg, gainCfg("-3"))
-	waitFor(t, "rechargement", func() bool { return strings.Contains(stderr.String(), "rechargé") })
+	waitFor(t, "reload", func() bool { return strings.Contains(stderr.String(), "reloaded") })
 	close(g.release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	out := stdout.Bytes()
 	if len(out) != len(in) {
-		t.Fatalf("%d octets, attendu %d", len(out), len(in))
+		t.Fatalf("%d bytes, want %d", len(out), len(in))
 	}
-	// avant : −12 dB (× 0,25) ; après : −3 dB (× 0,708) sur une sinusoïde d'amplitude 8000
+	// before: −12 dB (× 0.25); after: −3 dB (× 0.708) on a sine of amplitude 8000
 	if a := amplitude(out, 44100, 2*44100-4096); math.Abs(a-2000) > 150 {
-		t.Errorf("amplitude avant le changement : %g, attendu ~2000", a)
+		t.Errorf("amplitude before the change: %g, want ~2000", a)
 	}
 	if a := amplitude(out, 3*44100, frames); math.Abs(a-5660) > 300 {
-		t.Errorf("amplitude après le changement : %g, attendu ~5660", a)
+		t.Errorf("amplitude after the change: %g, want ~5660", a)
 	}
 }
 
-// Un fichier invalide en cours de route n'interrompt pas le flux : les réglages précédents restent.
+// An invalid file midway does not interrupt the stream: the previous settings stay.
 func TestWatchInvalidConfigKeepsPrevious(t *testing.T) {
 	in := pcm(100, 3*44100, 2)
 	cfg := writeCfg(t, gainCfg("-12"))
@@ -137,16 +137,16 @@ func TestWatchInvalidConfigKeepsPrevious(t *testing.T) {
 	old := watchInterval
 	watchInterval = 5 * time.Millisecond
 	defer func() { watchInterval = old }()
-	go func() { done <- run([]string{"-config", cfg, "-watch", "-profile", "reglage"}, g, &stdout, &stderr) }()
+	go func() { done <- run([]string{"-config", cfg, "-watch", "-profile", "tuned"}, g, &stdout, &stderr) }()
 	<-g.paused
-	rewrite(t, cfg, "profiles:\n  reglage:\n    bands:\n      - {type: peaking, freq: 100, gain: 99}\n") // gain hors bornes
-	waitFor(t, "erreur signalée", func() bool { return strings.Contains(stderr.String(), "conservés") })
+	rewrite(t, cfg, "profiles:\n  tuned:\n    bands:\n      - {type: peaking, freq: 100, gain: 99}\n") // gain out of bounds
+	waitFor(t, "error reported", func() bool { return strings.Contains(stderr.String(), "kept") })
 	close(g.release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	if a := amplitude(stdout.Bytes(), 2*44100, 3*44100); math.Abs(a-2000) > 150 {
-		t.Errorf("amplitude %g : les réglages précédents (×0,25) doivent rester", a)
+		t.Errorf("amplitude %g: the previous settings (×0.25) must stay", a)
 	}
 }
 
@@ -157,18 +157,18 @@ func TestWatchFlagErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		"sans -config":   {[]string{"-watch", "-profile", "rock"}, "-config"},
-		"avec -ab":       {[]string{"-config", cfg, "-watch", "-ab", "-profile", "rock"}, "-ab"},
-		"avec -target":   {[]string{"-config", cfg, "-watch", "-target-lufs", "-14", "-profile", "rock"}, "-target-lufs"},
-		"fichier absent": {[]string{"-config", "/nulle/part.yaml", "-watch", "-profile", "rock"}, "part.yaml"},
+		"without -config": {[]string{"-watch", "-profile", "rock"}, "-config"},
+		"with -ab":        {[]string{"-config", cfg, "-watch", "-ab", "-profile", "rock"}, "-ab"},
+		"with -target":    {[]string{"-config", cfg, "-watch", "-target-lufs", "-14", "-profile", "rock"}, "-target-lufs"},
+		"missing file":    {[]string{"-config", "/nowhere/missing.yaml", "-watch", "-profile", "rock"}, "missing.yaml"},
 	} {
 		if _, _, err := runCLI(t, in, tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s : %v, attendu une erreur sur %q", name, err, tc.want)
+			t.Errorf("%s: %v, want an error on %q", name, err, tc.want)
 		}
 	}
 }
 
-// Sans changement du fichier, -watch donne exactement le même flux que sans -watch.
+// Without a change of the file, -watch gives exactly the same stream as without -watch.
 func TestWatchWithoutChangeMatchesPlainRun(t *testing.T) {
 	in := pcm(100, 20000, 2)
 	cfg := writeCfg(t, "")
@@ -178,6 +178,6 @@ func TestWatchWithoutChangeMatchesPlainRun(t *testing.T) {
 	}
 	watched, _, err := runCLI(t, in, "-config", cfg, "-watch", "-profile", "radio-hits")
 	if err != nil || watched != plain {
-		t.Errorf("-watch sans changement doit rendre le même flux (err %v)", err)
+		t.Errorf("-watch without change must return the same stream (err %v)", err)
 	}
 }

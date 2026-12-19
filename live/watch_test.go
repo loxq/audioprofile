@@ -19,19 +19,19 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 			return
 		}
 	}
-	t.Fatalf("délai dépassé : %s", what)
+	t.Fatalf("timeout: %s", what)
 }
 
 func writeCfg(t *testing.T, yml string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "reglages.yaml")
+	p := filepath.Join(t.TempDir(), "tuneds.yaml")
 	if err := os.WriteFile(p, []byte(yml), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return p
 }
 
-// rewrite remplace le contenu du fichier en changeant sûrement sa date de modification.
+// rewrite replaces the content of the file, surely changing its modification time.
 func rewrite(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -61,8 +61,8 @@ func TestWatchConfigReloads(t *testing.T) {
 		watchConfig(path, []byte("profiles:\n  x:\n    width: 1\n"), 5*time.Millisecond, stop, func(c *config.Config) error {
 			mu.Lock()
 			defer mu.Unlock()
-			if _, ok := c.Profile("refuse"); ok {
-				return fmt.Errorf("refusé")
+			if _, ok := c.Profile("reject"); ok {
+				return fmt.Errorf("refused")
 			}
 			applied = append(applied, c)
 			return nil
@@ -83,42 +83,42 @@ func TestWatchConfigReloads(t *testing.T) {
 
 	time.Sleep(50 * time.Millisecond)
 	if count() != 0 {
-		t.Fatal("rien n'a changé : pas de rechargement")
+		t.Fatal("nothing changed: no reload")
 	}
 	rewrite(t, path, "profiles:\n  x:\n    width: 2\n")
 	waitFor(t, "rechargement", func() bool { return count() == 1 })
 	if s, _ := applied[0].Profile("x"); s.Width != 2 {
-		t.Errorf("la configuration rechargée a width %g", s.Width)
+		t.Errorf("the reloaded configuration has width %g", s.Width)
 	}
-	if !logged("rechargé") {
-		t.Error("le rechargement doit être signalé")
+	if !logged("reloaded") {
+		t.Error("the reload must be reported")
 	}
 
-	rewrite(t, path, "profiles:\n  x:\n    width: 2\n") // même contenu, autre date : rien à faire
+	rewrite(t, path, "profiles:\n  x:\n    width: 2\n") // same content, other date: nothing to do
 	time.Sleep(80 * time.Millisecond)
 	if count() != 1 {
-		t.Error("un contenu inchangé ne doit pas être rechargé")
+		t.Error("unchanged content must not be reloaded")
 	}
 
-	rewrite(t, path, "profiles: [\n") // invalide : les réglages précédents restent, une erreur est signalée
-	waitFor(t, "erreur signalée", func() bool { return logged("conservés") })
-	rewrite(t, path, "profiles:\n  refuse: {width: 1}\n") // refusé par apply
-	waitFor(t, "refus signalé", func() bool { return logged("refusé") })
+	rewrite(t, path, "profiles: [\n") // invalid: the previous settings stay, an error is reported
+	waitFor(t, "error reported", func() bool { return logged("kept") })
+	rewrite(t, path, "profiles:\n  reject: {width: 1}\n") // refused by apply
+	waitFor(t, "refusal reported", func() bool { return logged("refused") })
 	if count() != 1 {
-		t.Error("une configuration invalide ou refusée ne doit pas être appliquée")
+		t.Error("an invalid or refused configuration must not be applied")
 	}
 
-	rewrite(t, path, "profiles:\n  x:\n    width: 3\n") // la correction est prise en compte
-	waitFor(t, "rechargement après correction", func() bool { return count() == 2 })
+	rewrite(t, path, "profiles:\n  x:\n    width: 3\n") // the fix is taken into account
+	waitFor(t, "reload after fix", func() bool { return count() == 2 })
 
-	// un fichier qui disparaît un instant (enregistrement par renommage) est attendu
+	// a file that disappears for a moment (save by rename) is waited for
 	os.Remove(path)
 	time.Sleep(30 * time.Millisecond)
 	rewrite(t, path, "profiles:\n  x:\n    width: 4\n")
-	waitFor(t, "rechargement après disparition", func() bool { return count() == 3 })
+	waitFor(t, "reload after disappearance", func() bool { return count() == 3 })
 }
 
-// syncLog recueille les messages de Watch.
+// syncLog collects the messages of Watch.
 type syncLog struct {
 	mu   sync.Mutex
 	msgs []string
@@ -143,7 +143,7 @@ func (l *syncLog) has(sub string) bool {
 
 func (l *syncLog) count() int { l.mu.Lock(); defer l.mu.Unlock(); return len(l.msgs) }
 
-// waitForT attend, sans testing.T (appelé hors du goroutine du test), que has(sub) soit vrai.
+// waitForT waits, without testing.T (called outside the test goroutine), for has(sub) to be true.
 func waitForT(has func(string) bool, sub string) {
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		if has(sub) {

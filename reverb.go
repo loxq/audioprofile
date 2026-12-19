@@ -5,59 +5,59 @@ import (
 	"math"
 )
 
-// ReverbSettings règle la réverbération.
+// ReverbSettings configures the reverb.
 type ReverbSettings struct {
-	RoomSize   float64 // taille de la pièce, de 0 (petite, queue courte) à 1 (grande, queue longue)
-	Damping    float64 // absorption des aigus dans la queue, de 0 (pièce claire) à 1 (pièce feutrée)
-	Width      float64 // largeur stéréo de la réverbération, de 0 (mono) à 1 (décorrélée)
-	PreDelayMs float64 // retard avant la réverbération, de 0 à 200 ms
-	Mix        float64 // part de réverbération, de 0 (son sec, sans effet) à 1 (réverbération seule)
+	RoomSize   float64 // room size, from 0 (small, short tail) to 1 (large, long tail)
+	Damping    float64 // absorption of the treble in the tail, from 0 (bright room) to 1 (muffled room)
+	Width      float64 // stereo width of the reverb, from 0 (mono) to 1 (decorrelated)
+	PreDelayMs float64 // delay before the reverb, from 0 to 200 ms
+	Mix        float64 // share of reverb, from 0 (dry sound, no effect) to 1 (reverb only)
 }
 
-// Réglages de l'algorithme de Schroeder-Moorer popularisé par « Freeverb » (Jezar at Dreampoint,
-// domaine public) : huit filtres en peigne avec amortissement en parallèle, puis quatre filtres
-// passe-tout en série. Les longueurs ont été choisies pour 44,1 kHz et sont mises à l'échelle
-// des autres fréquences d'échantillonnage.
+// Settings of the Schroeder-Moorer algorithm popularized by "Freeverb" (Jezar at Dreampoint,
+// public domain): eight damped comb filters in parallel, then four
+// all-pass filters in series. The lengths were chosen for 44.1 kHz and are scaled
+// to other sample rates.
 var (
 	reverbCombLengths    = [8]int{1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617}
 	reverbAllpassLengths = [4]int{556, 441, 341, 225}
 )
 
 const (
-	reverbStereoSpread = 23    // décalage des longueurs entre canaux (décorrélation)
-	reverbInputGain    = 0.015 // gain d'entrée de Freeverb
-	reverbBaseFeedback = 0.7   // rétroaction à la taille 0
-	reverbFeedbackSpan = 0.28  // … à la taille 1 : 0,98
-	reverbMaxDamp      = 0.4   // amortissement maximal (Freeverb)
-	reverbAllpassGain  = 0.5   // rétroaction des passe-tout
+	reverbStereoSpread = 23    // length offset between channels (decorrelation)
+	reverbInputGain    = 0.015 // Freeverb's input gain
+	reverbBaseFeedback = 0.7   // feedback at size 0
+	reverbFeedbackSpan = 0.28  // … at size 1: 0.98
+	reverbMaxDamp      = 0.4   // maximum damping (Freeverb)
+	reverbAllpassGain  = 0.5   // feedback of the all-pass filters
 	reverbMaxPreDelay  = 200.0 // ms
-	reverbFlush        = 1e-15 // en dessous, un état est ramené à 0 : pas de nombres dénormalisés
-	reverbNormMaxSecs  = 30    // durée maximale de la réponse simulée pour calibrer le niveau
+	reverbFlush        = 1e-15 // below this, a state is brought back to 0: no denormal numbers
+	reverbNormMaxSecs  = 30    // maximum duration of the simulated response used to calibrate the level
 )
 
-// Reverb renvoie un flux PCM (s16le, entrelacé) auquel une réverbération est ajoutée.
+// Reverb returns a PCM stream (s16le, interleaved) to which a reverb is added.
 //
-// Chaque canal passe par ses propres huit filtres en peigne et quatre passe-tout, d'une longueur
-// légèrement différente d'un canal à l'autre (23 échantillons d'écart à 44,1 kHz) ; l'entrée est la
-// moyenne des canaux, retardée de PreDelayMs. Le niveau de la partie réverbérée est calibré au
-// démarrage sur l'énergie de la réponse impulsionnelle : un bruit blanc (identique sur les canaux)
-// ressort de la réverbération avec la même puissance qu'à l'entrée, quels que soient RoomSize, Damping
-// et Width. Mix mélange donc
-// le sec et le mouillé à puissance constante (loi en cosinus et sinus) : sortie = cos(Mix·π/2) × sec +
-// sin(Mix·π/2) × réverbération. Comme les deux sont peu corrélés, le volume reste à peu près celui du son sec
-// (un fondu linéaire le ferait baisser de 2 dB à Mix = 0,25). Mix = 0,25 donne 15 % de la puissance en réverbération,
-// Mix = 0,5 en donne la moitié.
+// Each channel goes through its own eight comb filters and four all-pass filters, of a length
+// slightly different from one channel to the other (23 samples apart at 44.1 kHz); the input is the
+// average of the channels, delayed by PreDelayMs. The level of the reverberated part is calibrated at
+// startup on the energy of the impulse response: white noise (identical on the channels)
+// comes out of the reverb with the same power as at the input, whatever RoomSize, Damping
+// and Width. Mix therefore blends
+// the dry and the wet at constant power (cosine and sine law): output = cos(Mix·π/2) × dry +
+// sin(Mix·π/2) × reverb. Since the two are weakly correlated, the volume stays about that of the dry sound
+// (a linear fade would lower it by 2 dB at Mix = 0.25). Mix = 0.25 gives 15% of the power as reverb,
+// Mix = 0.5 gives half of it.
 //
-// Width mélange les deux canaux de la réverbération (stéréo seulement) : 1 la laisse décorrélée,
-// 0 la rend identique à gauche et à droite. Pour un seul canal, ou plus de deux, Width est ignoré.
+// Width mixes the two channels of the reverb (stereo only): 1 leaves it decorrelated,
+// 0 makes it identical on left and right. For a single channel, or more than two, Width is ignored.
 //
-// **La queue est coupée à la fin du flux** : la sortie a exactement la longueur de l'entrée, comme
-// tous les effets de la bibliothèque, donc la réverbération d'un morceau s'arrête net avec le
-// dernier échantillon. Pour la laisser s'éteindre, ajoutez du silence à la fin de l'entrée.
+// **The tail is cut at the end of the stream**: the output has exactly the length of the input, like
+// all the library's effects, so the reverb of a track stops dead with the
+// last sample. To let it die out, add silence at the end of the input.
 //
-// Les valeurs sont ramenées dans leurs bornes (NaN compte pour 0). Si Mix est nul, ou si
-// sampleRate <= 0, le flux est renvoyé tel quel. Un plafond doux (genou à 0,8) arrondit les pics
-// qui dépasseraient la pleine échelle.
+// Values are clamped to their bounds (NaN counts as 0). If Mix is zero, or if
+// sampleRate <= 0, the stream is returned as is. A soft ceiling (knee at 0.8) rounds the peaks
+// that would exceed full scale.
 func Reverb(src io.Reader, sampleRate, channels int, s ReverbSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
@@ -101,7 +101,7 @@ func flushTiny(x float64) float64 {
 	return x
 }
 
-// reverbBank est la réverbération d'un canal.
+// reverbBank is the reverb of one channel.
 type reverbBank struct {
 	combs [8]reverbComb
 	aps   [4]reverbAllpass
@@ -132,8 +132,8 @@ func (b *reverbBank) process(x float64) float64 {
 }
 
 type reverb struct {
-	dry, wetMix float64 // gains du sec et du mouillé (loi de puissance constante), calibrage du mouillé compris
-	w1, w2      float64 // mélange stéréo de la partie réverbérée
+	dry, wetMix float64 // dry and wet gains (constant power law), wet calibration included
+	w1, w2      float64 // stereo mix of the reverberated part
 	stereo      bool
 	pre         []float64
 	preIdx      int
@@ -141,7 +141,7 @@ type reverb struct {
 	wet         []float64
 }
 
-// stage construit l'étage de réverbération (nil s'il est sans effet).
+// stage builds the reverb stage (nil if it has no effect).
 func (s ReverbSettings) stage(fs float64, channels int) frameStage {
 	clamp := func(v, lo, hi float64) float64 {
 		if math.IsNaN(v) {
@@ -160,7 +160,7 @@ func (s ReverbSettings) stage(fs float64, channels int) frameStage {
 
 	r := &reverb{dry: math.Cos(mix * math.Pi / 2), stereo: channels == 2, wet: make([]float64, channels)}
 	if mix == 1 {
-		r.dry = 0 // cos(π/2) vaut 6e-17 : pas de reste de son sec dans la réverbération seule
+		r.dry = 0 // cos(π/2) is 6e-17: no leftover dry sound in the reverb-only case
 	}
 	if n := int(math.Round(pre / 1000 * fs)); n > 0 {
 		r.pre = make([]float64, n)
@@ -176,13 +176,13 @@ func (s ReverbSettings) stage(fs float64, channels int) frameStage {
 	return r
 }
 
-// reverbWetGain calibre le niveau de la partie réverbérée : l'inverse de la racine de l'énergie de la
-// réponse impulsionnelle d'un canal (moyenne sur les canaux, simulée jusqu'à extinction), de sorte
-// qu'un bruit blanc garde sa puissance.
+// reverbWetGain calibrates the level of the reverberated part: the inverse of the square root of the energy of the
+// impulse response of a channel (averaged over the channels, simulated until it dies out), so that
+// white noise keeps its power.
 func reverbWetGain(fs float64, channels int, feedback, damp float64) float64 {
 	banks := channels
 	if banks > 2 {
-		banks = 2 // les canaux au-delà ont presque la même énergie
+		banks = 2 // the channels beyond have almost the same energy
 	}
 	var total float64
 	for b := 0; b < banks; b++ {
@@ -199,7 +199,7 @@ func reverbWetGain(fs float64, channels int, feedback, damp float64) float64 {
 			window += y * y
 			if (n+1)%4096 == 0 {
 				if window < 1e-12*energy {
-					break // le reste ne compte plus
+					break // the rest no longer counts
 				}
 				window = 0
 			}

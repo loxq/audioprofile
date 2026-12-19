@@ -30,20 +30,20 @@ func TestDelayNoEffectIsBitExact(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -12, 200, 80), pluck(fs, -14, 300, 60))
 	for name, s := range map[string]DelaySettings{
-		"mix nul":     {TimeMs: 300, Feedback: 0.5},
-		"mix NaN":     {TimeMs: 300, Feedback: 0.5, Mix: math.NaN()},
-		"mix négatif": {TimeMs: 300, Mix: -1},
+		"zero mix":     {TimeMs: 300, Feedback: 0.5},
+		"NaN mix":      {TimeMs: 300, Feedback: 0.5, Mix: math.NaN()},
+		"negative mix": {TimeMs: 300, Mix: -1},
 	} {
 		if out := delayed(t, in, 2, s); !bytes.Equal(in, out) {
-			t.Errorf("%s : le signal doit rester intact", name)
+			t.Errorf("%s: the signal must stay intact", name)
 		}
 	}
 	if out, _ := io.ReadAll(Delay(bytes.NewReader(in), 0, 2, DelaySettings{TimeMs: 300, Mix: 1})); !bytes.Equal(in, out) {
-		t.Error("sampleRate 0 : le signal doit rester intact")
+		t.Error("sampleRate 0: the signal must stay intact")
 	}
 }
 
-// Les échos tombent aux multiples exacts de TimeMs, avec l'amplitude Mix × Feedback^(k−1) ; rien ailleurs.
+// Echoes fall at exact multiples of TimeMs, with amplitude Mix × Feedback^(k−1); nothing elsewhere.
 func TestDelayEchoTimesAndAmplitudes(t *testing.T) {
 	const fs = 44100
 	const d = 441 // 10 ms
@@ -63,28 +63,28 @@ func TestDelayEchoTimesAndAmplitudes(t *testing.T) {
 				}
 			}
 			if math.Abs(float64(v)-want) > 1 {
-				t.Fatalf("fb %g mix %g : trame %d = %d, attendu %.1f", tc.fb, tc.mix, i, v, want)
+				t.Fatalf("fb %g mix %g: frame %d = %d, want %.1f", tc.fb, tc.mix, i, v, want)
 			}
 		}
 	}
 }
 
-// Stéréo : chaque canal garde ses échos ; un canal silencieux reste exactement silencieux.
+// Stereo: each channel keeps its echoes; a silent channel stays exactly silent.
 func TestDelayChannelsAreIndependent(t *testing.T) {
 	const d = 441
 	in := interleave(impulses(6*d, 50), make([]float64, 6*d))
 	out := delayed(t, in, 2, DelaySettings{TimeMs: 10, Feedback: 0.6, Mix: 0.7})
 	for i, v := range channel(out, 1) {
 		if v != 0 {
-			t.Fatalf("canal droit silencieux : %d à la trame %d", v, i)
+			t.Fatalf("silent right channel: %d at frame %d", v, i)
 		}
 	}
 	if l := channel(out, 0); l[50+d] == 0 || l[50+2*d] == 0 {
-		t.Error("le canal gauche doit avoir ses échos")
+		t.Error("the left channel must have its echoes")
 	}
 }
 
-// Ping-pong : le premier écho à gauche, le deuxième à droite, etc., aux trames exactes, avec Feedback^(k−1).
+// Ping-pong: the first echo on the left, the second on the right, etc., at exact frames, with Feedback^(k−1).
 func TestDelayPingPong(t *testing.T) {
 	const d = 441
 	in := interleave(impulses(8*d, 30), impulses(8*d, 30))
@@ -98,22 +98,22 @@ func TestDelayPingPong(t *testing.T) {
 			got, other = other, got
 		}
 		if math.Abs(got-want) > 1.5 || other != 0 {
-			t.Errorf("écho %d : côté attendu %.1f, lu %.0f, autre côté %.0f", k, want, got, other)
+			t.Errorf("echo %d: expected side %.1f, read %.0f, other side %.0f", k, want, got, other)
 		}
 	}
-	// ignoré en mono et à trois canaux : même flux qu'avec PingPong faux
+	// ignored in mono and with three channels: same stream as with PingPong false
 	mono := interleave(impulses(6*d, 30))
 	if !bytes.Equal(delayed(t, mono, 1, DelaySettings{TimeMs: 10, Feedback: 0.7, Mix: 1, PingPong: true}), delayed(t, mono, 1, DelaySettings{TimeMs: 10, Feedback: 0.7, Mix: 1})) {
-		t.Error("PingPong doit être ignoré en mono")
+		t.Error("PingPong must be ignored in mono")
 	}
 	three := interleave(impulses(6*d, 30), impulses(6*d, 60), impulses(6*d, 90))
 	if !bytes.Equal(delayed(t, three, 3, DelaySettings{TimeMs: 10, Feedback: 0.7, Mix: 1, PingPong: true}), delayed(t, three, 3, DelaySettings{TimeMs: 10, Feedback: 0.7, Mix: 1})) {
-		t.Error("PingPong doit être ignoré à trois canaux")
+		t.Error("PingPong must be ignored with three channels")
 	}
 }
 
-// L'amortissement assombrit les échos successifs : un aigu perd, à chaque tour de boucle, le gain du
-// passe-bas en plus de Feedback.
+// Damping darkens successive echoes: a treble tone loses, at each trip around the loop, the low-pass gain
+// in addition to Feedback.
 func TestDelayDampingDarkensEchoes(t *testing.T) {
 	const fs = 44100
 	const d = 4410 // 100 ms
@@ -132,39 +132,39 @@ func TestDelayDampingDarkensEchoes(t *testing.T) {
 	lp := onePole(fs, 2000, false)
 	z := cmplx.Rect(1, -2*math.Pi*6000/fs)
 	g := 20 * math.Log10(cmplx.Abs((complex(lp.b0, 0)+complex(lp.b1, 0)*z)/(1+complex(lp.a1, 0)*z)))
-	for _, k := range []int{2, 3} { // écho k par rapport à l'écho 1 : (k−1) tours de boucle de plus
+	for _, k := range []int{2, 3} { // echo k relative to echo 1: (k−1) more trips around the loop
 		dB := level(damp, k) - level(plain, k)
 		want := float64(k-1) * g
 		if math.Abs(dB-want) > 1 {
-			t.Errorf("écho %d : %.2f dB de moins avec l'amortissement, attendu %.2f (gain du passe-bas à 6 kHz : %.2f dB par tour)", k, dB, want, g)
+			t.Errorf("echo %d: %.2f dB lower with damping, want %.2f (low-pass gain at 6 kHz: %.2f dB per trip)", k, dB, want, g)
 		}
 	}
 }
 
-// Bornes, queue coupée, silence, états minuscules, lecture fragmentée.
+// Bounds, cut tail, silence, tiny states, fragmented read.
 func TestDelayClampTailAndStreaming(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -14, 200, 90)[:30000], pluck(fs, -16, 300, 70)[:30000])
 	if !bytes.Equal(delayed(t, in, 2, DelaySettings{TimeMs: 99999, Feedback: 5, Mix: 9}), delayed(t, in, 2, DelaySettings{TimeMs: maxDelayMs, Feedback: maxDelayFeedback, Mix: 1})) {
-		t.Error("les valeurs hors bornes doivent être ramenées dedans")
+		t.Error("out-of-bounds values must be clamped")
 	}
 	if !bytes.Equal(delayed(t, in, 2, DelaySettings{TimeMs: -5, Mix: 0.5}), delayed(t, in, 2, DelaySettings{TimeMs: 1, Mix: 0.5})) {
-		t.Error("une durée trop courte doit être ramenée à 1 ms")
+		t.Error("a duration that is too short must be clamped to 1 ms")
 	}
 	silence := make([]byte, 8*fs)
 	if o := delayed(t, silence, 2, DelaySettings{TimeMs: 200, Feedback: 0.9, Mix: 1, PingPong: true}); !bytes.Equal(o, silence) {
-		t.Error("le silence doit rester silence")
+		t.Error("silence must stay silence")
 	}
 	s := DelaySettings{TimeMs: 120, Feedback: 0.6, Mix: 0.5, DampingHz: 4000, PingPong: true}
 	want := delayed(t, in, 2, s)
 	if len(want) != len(in) || bytes.Equal(want, in) {
-		t.Fatalf("longueur %d/%d, identique=%v", len(want), len(in), bytes.Equal(want, in))
+		t.Fatalf("length %d/%d, identique=%v", len(want), len(in), bytes.Equal(want, in))
 	}
 	got, err := io.ReadAll(iotest.OneByteReader(Delay(bytes.NewReader(in), fs, 2, s)))
 	if err != nil || !bytes.Equal(got, want) {
-		t.Errorf("la lecture fragmentée doit donner le même résultat (err=%v)", err)
+		t.Errorf("the fragmented read must give the same result (err=%v)", err)
 	}
-	// la réponse à une impulsion décroît et, après un long silence, aucun état n'est resté minuscule non nul
+	// the impulse response decays and, after a long silence, no state is left tiny and nonzero
 	st := DelaySettings{TimeMs: 5, Feedback: 0.9, Mix: 1}.stage(fs, 1).(*delay)
 	st.apply([]float64{20000})
 	var late float64
@@ -176,6 +176,6 @@ func TestDelayClampTailAndStreaming(t *testing.T) {
 		}
 	}
 	if late != 0 {
-		t.Errorf("après 60 s, l'écho résiduel vaut %g, attendu 0 (états minuscules ramenés à zéro)", late)
+		t.Errorf("after 60 s, the residual echo is %g, want 0 (tiny states brought back to zero)", late)
 	}
 }

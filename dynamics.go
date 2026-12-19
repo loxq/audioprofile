@@ -5,26 +5,26 @@ import (
 	"math"
 )
 
-// CompressorSettings décrit un compresseur de dynamique.
+// CompressorSettings describes a dynamics compressor.
 type CompressorSettings struct {
-	ThresholdDB float64 // seuil en dBFS (ex. -20) au-delà duquel le niveau est réduit
-	Ratio       float64 // rapport de compression (ex. 3 = 3:1) ; <= 1 = pas de compression
-	AttackMs    float64 // temps d'attaque en ms ; <= 0 → 10
-	ReleaseMs   float64 // temps de relâchement en ms ; <= 0 → 100
-	KneeDB      float64 // largeur du genou en dB (0 = coude franc, 6 = doux)
-	MakeupDB    float64 // gain de compensation appliqué après la compression
+	ThresholdDB float64 // threshold in dBFS (e.g. -20) above which the level is reduced
+	Ratio       float64 // compression ratio (e.g. 3 = 3:1); <= 1 = no compression
+	AttackMs    float64 // attack time in ms; <= 0 → 10
+	ReleaseMs   float64 // release time in ms; <= 0 → 100
+	KneeDB      float64 // knee width in dB (0 = hard knee, 6 = soft)
+	MakeupDB    float64 // makeup gain applied after compression
 }
 
-// Compressor renvoie un flux PCM (s16le, entrelacé) dont la dynamique est
-// compressée : les passages dont le niveau crête dépasse le seuil sont
-// atténués selon le rapport Ratio, avec une attaque et un relâchement lissés.
+// Compressor returns a PCM stream (s16le, interleaved) whose dynamics are
+// compressed: passages whose peak level exceeds the threshold are
+// attenuated according to the Ratio, with smoothed attack and release.
 //
-// Le niveau est détecté sur le canal le plus fort de chaque trame et le même
-// gain est appliqué à tous les canaux (détection « liée »), ce qui préserve
-// l'image stéréo.
+// The level is detected on the loudest channel of each frame and the same
+// gain is applied to all channels ("linked" detection), which preserves
+// the stereo image.
 //
-// Sans effet (flux renvoyé tel quel) si sampleRate <= 0, ou si Ratio <= 1
-// et MakeupDB = 0.
+// No effect (stream returned as is) if sampleRate <= 0, or if Ratio <= 1
+// and MakeupDB = 0.
 func Compressor(src io.Reader, sampleRate, channels int, c CompressorSettings) io.Reader {
 	return newEqualizerReader(src, sampleRate, channels, nil, &c, nil)
 }
@@ -34,20 +34,20 @@ const (
 	defaultReleaseMs = 100.0
 	maxRatio         = 100.0
 	maxMakeupDB      = 24.0
-	silenceDB        = -120.0 // plancher du détecteur
+	silenceDB        = -120.0 // detector floor
 )
 
-// compressor : compresseur à action directe (feed-forward), gain calculé en dB
-// avec genou doux puis lissé (attaque quand la réduction augmente, relâchement
-// quand elle diminue).
+// compressor: feed-forward compressor, gain computed in dB
+// with a soft knee then smoothed (attack when the reduction increases, release
+// when it decreases).
 type compressor struct {
 	thresh, ratio, knee float64
 	makeup              float64
-	ca, cr              float64 // coefficients de lissage attaque / relâchement
-	gr                  float64 // réduction de gain lissée (dB, <= 0)
+	ca, cr              float64 // attack / release smoothing coefficients
+	gr                  float64 // smoothed gain reduction (dB, <= 0)
 }
 
-// newCompressor renvoie nil si le compresseur est sans effet.
+// newCompressor returns nil if the compressor has no effect.
 func newCompressor(fs float64, s *CompressorSettings) *compressor {
 	if s == nil || fs <= 0 || math.IsNaN(s.ThresholdDB) || math.IsNaN(s.Ratio) || math.IsNaN(s.MakeupDB) {
 		return nil
@@ -75,7 +75,7 @@ func newCompressor(fs float64, s *CompressorSettings) *compressor {
 	}
 }
 
-// reduction renvoie la réduction de gain statique (dB, <= 0) pour un niveau lvl (dBFS).
+// reduction returns the static gain reduction (dB, <= 0) for a level lvl (dBFS).
 func (c *compressor) reduction(lvl float64) float64 {
 	over := lvl - c.thresh
 	if 2*over < -c.knee {
@@ -86,10 +86,10 @@ func (c *compressor) reduction(lvl float64) float64 {
 		d := over + c.knee/2
 		return slope * d * d / (2 * c.knee)
 	}
-	return slope * over // au-dessus du genou (ou coude franc : over >= 0)
+	return slope * over // above the knee (or hard knee: over >= 0)
 }
 
-// apply traite une trame (un échantillon par canal, échelle int16) sur place.
+// apply processes a frame (one sample per channel, int16 scale) in place.
 func (c *compressor) apply(frame []float64) {
 	peak := 0.0
 	for _, y := range frame {
@@ -101,9 +101,9 @@ func (c *compressor) apply(frame []float64) {
 	}
 	target := c.reduction(lvl)
 	if target < c.gr {
-		c.gr = c.ca*c.gr + (1-c.ca)*target // attaque : la réduction augmente
+		c.gr = c.ca*c.gr + (1-c.ca)*target // attack: the reduction increases
 	} else {
-		c.gr = c.cr*c.gr + (1-c.cr)*target // relâchement
+		c.gr = c.cr*c.gr + (1-c.cr)*target // release
 	}
 	g := math.Pow(10, (c.gr+c.makeup)/20)
 	for i := range frame {
@@ -111,11 +111,11 @@ func (c *compressor) apply(frame []float64) {
 	}
 }
 
-// scaleCompression met un réglage de compresseur à l'échelle d'une intensité :
-// le rapport passe de 1 (rien) à Ratio à intensité 1, puis continue de croître
-// au-delà. La compensation suit jusqu'à l'intensité 1 puis reste fixe : le gain
-// automatique du profil grandit avec l'effet, et une compensation qui grandirait
-// aussi dépasserait la marge disponible (écrêtage).
+// scaleCompression scales a compressor setting to an intensity:
+// the ratio goes from 1 (nothing) to Ratio at intensity 1, then keeps growing
+// beyond. The makeup follows up to intensity 1 then stays fixed: the profile's automatic
+// gain grows with the effect, and a makeup that also grew
+// would exceed the available margin (clipping).
 func scaleCompression(c CompressorSettings, intensity float64) CompressorSettings {
 	c.Ratio = 1 + (c.Ratio-1)*intensity
 	c.MakeupDB *= math.Min(intensity, 1)

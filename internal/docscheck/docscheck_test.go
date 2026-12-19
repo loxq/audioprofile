@@ -24,25 +24,25 @@ const (
 	module = "github.com/loxq/audioprofile"
 )
 
-// ---------------------------------------------------------------- lecture des fichiers Markdown
+// ---------------------------------------------------------------- reading the Markdown files
 
 type block struct {
-	file string // chemin relatif à la racine
-	line int    // ligne de la clôture ouvrante (1 = première ligne du fichier)
+	file string // path relative to the root
+	line int    // line of the opening fence (1 = first line of the file)
 	lang string
 	body string
 	skip bool
 }
 
 type mdFile struct {
-	path   string // relatif à la racine, avec des /
+	path   string // relative to the root, with /
 	lines  []string
 	blocks []block
-	// anchors : titres (hors blocs de code), sous la forme des ancres de GitHub
+	// anchors: headings (outside code blocks), in the form of GitHub anchors
 	anchors map[string]bool
 }
 
-// slug donne l'ancre GitHub d'un titre : minuscules, sans ponctuation, espaces en tirets.
+// slug gives the GitHub anchor of a heading: lowercase, without punctuation, spaces to hyphens.
 var notSlug = regexp.MustCompile(`[^\p{L}\p{N}_\- ]`)
 
 func slug(title string) string {
@@ -97,7 +97,7 @@ func loadMarkdown(t *testing.T) []*mdFile {
 			skipNext = strings.TrimSpace(l) == "<!-- doccheck:skip -->"
 			if m := regexp.MustCompile(`^#{1,6} (.*)$`).FindStringSubmatch(l); m != nil {
 				s := slug(m[1])
-				if n := seen[s]; n > 0 { // GitHub numérote les titres en double
+				if n := seen[s]; n > 0 { // GitHub numbers duplicate headings
 					f.anchors[fmt.Sprintf("%s-%d", s, n)] = true
 				} else {
 					f.anchors[s] = true
@@ -106,14 +106,14 @@ func loadMarkdown(t *testing.T) []*mdFile {
 			}
 		}
 		if cur != nil {
-			t.Fatalf("%s:%d : bloc de code jamais refermé", p, cur.line)
+			t.Fatalf("%s:%d: code block never closed", p, cur.line)
 		}
 		out = append(out, f)
 	}
 	return out
 }
 
-// ---------------------------------------------------------------- liens
+// ---------------------------------------------------------------- links
 
 var link = regexp.MustCompile(`\[[^\]]*\]\(([^)\s]+)\)`)
 
@@ -145,11 +145,11 @@ func TestLinks(t *testing.T) {
 					dest = filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(f.path), pathPart)))
 				}
 				if strings.HasPrefix(dest, "../") {
-					t.Errorf("%s:%d : le lien %q sort du dépôt", f.path, i+1, target)
+					t.Errorf("%s:%d: the link %q leaves the repository", f.path, i+1, target)
 					continue
 				}
 				if _, err := os.Stat(filepath.Join(root, dest)); err != nil {
-					t.Errorf("%s:%d : le lien %q pointe vers un fichier absent (%s)", f.path, i+1, target, dest)
+					t.Errorf("%s:%d: the link %q points to a missing file (%s)", f.path, i+1, target, dest)
 					continue
 				}
 				if anchor == "" {
@@ -157,22 +157,22 @@ func TestLinks(t *testing.T) {
 				}
 				md, ok := byPath[dest]
 				if !ok {
-					continue // ancre dans autre chose qu'un de nos Markdown (ligne de code, par exemple)
+					continue // anchor in something other than one of our Markdown files (a line of code, for example)
 				}
 				if !md.anchors[anchor] {
-					t.Errorf("%s:%d : le lien %q pointe vers une ancre absente de %s", f.path, i+1, target, dest)
+					t.Errorf("%s:%d: the link %q points to an anchor missing from %s", f.path, i+1, target, dest)
 				}
 			}
 		}
 	}
 	if checked < 50 {
-		t.Errorf("seulement %d liens vérifiés : l'extraction ne marche plus ?", checked)
+		t.Errorf("only %d links checked: the extraction no longer works?", checked)
 	}
 }
 
-// ---------------------------------------------------------------- blocs Go
+// ---------------------------------------------------------------- Go blocks
 
-// known donne, pour les paquets qu'un fragment peut citer sans importer, le chemin d'import.
+// known gives, for the packages that a fragment can cite without importing, the import path.
 var known = map[string]string{
 	"audioprofile": module,
 	"config":       module + "/config",
@@ -197,19 +197,19 @@ type checker struct {
 func newChecker(t *testing.T) *checker {
 	t.Helper()
 	cgo := build.Default.CgoEnabled
-	build.Default.CgoEnabled = false // l'importeur de sources n'a pas besoin de cgo, et il serait lent avec
+	build.Default.CgoEnabled = false // the source importer does not need cgo, and it would be slow with it
 	t.Cleanup(func() { build.Default.CgoEnabled = cgo })
 	fset := token.NewFileSet()
 	return &checker{fset: fset, imp: importer.ForCompiler(fset, "source", nil)}
 }
 
-// tolerated : erreurs ignorées dans un fragment, qui n'est pas un programme (variables et imports non utilisés).
+// tolerated: errors ignored in a fragment, which is not a program (unused variables and imports).
 func tolerated(msg string) bool {
 	return strings.Contains(msg, "declared and not used") || strings.Contains(msg, "imported and not used")
 }
 
-// check vérifie qu'un fichier source compile ; lenient tolère les variables et imports inutilisés.
-// Les numéros de ligne des erreurs sont décalés de offset.
+// check verifies that a source file compiles; lenient tolerates unused variables and imports.
+// The line numbers of the errors are shifted by offset.
 func (c *checker) check(src string, lenient bool, offset int) []string {
 	f, err := parser.ParseFile(c.fset, "snippet.go", src, 0)
 	if err != nil {
@@ -231,17 +231,17 @@ func (c *checker) check(src string, lenient bool, offset int) []string {
 
 var lineRef = regexp.MustCompile(`snippet\.go:(\d+):(\d+):?`)
 
-// shiftLines réécrit « snippet.go:ligne:colonne: » en « ligne L, colonne C du bloc : » avec L relatif au bloc.
+// shiftLines rewrites "snippet.go:line:column:" as "line L, column C of the block:" with L relative to the block.
 func shiftLines(msg string, offset int) string {
 	return lineRef.ReplaceAllStringFunc(msg, func(s string) string {
 		var line, col int
 		fmt.Sscanf(s, "snippet.go:%d:%d", &line, &col)
-		return fmt.Sprintf("ligne %d, colonne %d du bloc :", line-offset, col)
+		return fmt.Sprintf("line %d, column %d of the block:", line-offset, col)
 	})
 }
 
-// wrapFragment enveloppe des instructions dans une fonction, avec les importations qu'elles citent et les variables
-// que la documentation suppose données (src, in, out). Renvoie le source et le nombre de lignes ajoutées avant le bloc.
+// wrapFragment wraps statements in a function, with the imports they cite and the variables
+// that the documentation assumes given (src, in, out). Returns the source and the number of lines added before the block.
 func wrapFragment(body string) (string, int) {
 	var imports []string
 	for name, path := range known {
@@ -267,7 +267,7 @@ func wrapFragment(body string) (string, int) {
 	return b.String(), offset
 }
 
-// parseDecls essaie de lire le bloc comme des déclarations de premier niveau (signatures sans corps, types).
+// parseDecls tries to read the block as top-level declarations (signatures without a body, types).
 func (c *checker) parseDecls(body string) (*ast.File, bool) {
 	f, err := parser.ParseFile(token.NewFileSet(), "decls.go", "package p\n"+body, 0)
 	if err != nil {
@@ -288,11 +288,11 @@ func (c *checker) parseDecls(body string) (*ast.File, bool) {
 	return f, len(f.Decls) > 0
 }
 
-// ---------------------------------------------------------------- déclarations du code
+// ---------------------------------------------------------------- declarations of the code
 
 func exprs(e ast.Expr) string { return types.ExprString(e) }
 
-// fieldList met à plat une liste de paramètres ou de champs : « a, b int » devient « a int, b int ».
+// fieldList flattens a list of parameters or fields: "a, b int" becomes "a int, b int".
 func fieldList(fl *ast.FieldList) string {
 	if fl == nil {
 		return ""
@@ -330,11 +330,11 @@ func funcSig(fd *ast.FuncDecl) string {
 	return b.String()
 }
 
-// code regroupe les déclarations du paquet racine.
+// code gathers the declarations of the root package.
 type code struct {
-	funcs  map[string]string // clé → signature
-	types  map[string]string // nom → description (champs d'une struct, ou type sous-jacent)
-	values map[string]bool   // constantes et variables
+	funcs  map[string]string // key → signature
+	types  map[string]string // name → description (fields of a struct, or underlying type)
+	values map[string]bool   // constants and variables
 }
 
 func typeDesc(ts *ast.TypeSpec) string {
@@ -374,12 +374,12 @@ func loadCode(t *testing.T) *code {
 		}
 	}
 	if len(c.funcs) < 100 {
-		t.Fatalf("seulement %d fonctions lues dans %s : le chargement du code ne marche plus ?", len(c.funcs), root)
+		t.Fatalf("only %d functions read in %s: the code loading no longer works?", len(c.funcs), root)
 	}
 	return c
 }
 
-// checkDecls compare les déclarations montrées par un bloc à celles du code.
+// checkDecls compares the declarations shown by a block with those of the code.
 func (c *code) checkDecls(f *ast.File) []string {
 	var errs []string
 	for _, d := range f.Decls {
@@ -388,9 +388,9 @@ func (c *code) checkDecls(f *ast.File) []string {
 			real, ok := c.funcs[funcKey(d)]
 			switch {
 			case !ok:
-				errs = append(errs, fmt.Sprintf("la fonction %s n'existe pas dans le code", funcKey(d)))
+				errs = append(errs, fmt.Sprintf("the function %s does not exist in the code", funcKey(d)))
 			case real != funcSig(d):
-				errs = append(errs, fmt.Sprintf("signature de %s :\n    doc  : %s\n    code : %s", funcKey(d), funcSig(d), real))
+				errs = append(errs, fmt.Sprintf("signature of %s:\n    doc:  %s\n    code: %s", funcKey(d), funcSig(d), real))
 			}
 		case *ast.GenDecl:
 			for _, s := range d.Specs {
@@ -399,14 +399,14 @@ func (c *code) checkDecls(f *ast.File) []string {
 					real, ok := c.types[s.Name.Name]
 					switch {
 					case !ok:
-						errs = append(errs, fmt.Sprintf("le type %s n'existe pas dans le code", s.Name.Name))
+						errs = append(errs, fmt.Sprintf("the type %s does not exist in the code", s.Name.Name))
 					case real != typeDesc(s):
 						errs = append(errs, fmt.Sprintf("type %s :\n    doc  : %s\n    code : %s", s.Name.Name, typeDesc(s), real))
 					}
 				case *ast.ValueSpec:
 					for _, n := range s.Names {
 						if !c.values[n.Name] {
-							errs = append(errs, fmt.Sprintf("la constante ou variable %s n'existe pas dans le code", n.Name))
+							errs = append(errs, fmt.Sprintf("the constant or variable %s does not exist in the code", n.Name))
 						}
 					}
 				}
@@ -433,25 +433,25 @@ func TestGoSnippets(t *testing.T) {
 				switch {
 				case strings.HasPrefix(body, "package "):
 					for _, e := range c.check(b.body, false, 0) {
-						t.Errorf("%s : %s", name, e)
+						t.Errorf("%s: %s", name, e)
 					}
 				default:
 					if decls, ok := c.parseDecls(b.body); ok {
 						for _, e := range real.checkDecls(decls) {
-							t.Errorf("%s : %s", name, e)
+							t.Errorf("%s: %s", name, e)
 						}
 						return
 					}
 					src, offset := wrapFragment(b.body)
 					for _, e := range c.check(src, true, offset) {
-						t.Errorf("%s : %s", name, e)
+						t.Errorf("%s: %s", name, e)
 					}
 				}
 			})
 		}
 	}
 	if n < 20 {
-		t.Errorf("seulement %d blocs Go vérifiés : l'extraction ne marche plus ?", n)
+		t.Errorf("only %d Go blocks checked: the extraction no longer works?", n)
 	}
 }
 
@@ -467,20 +467,20 @@ func TestYAMLBlocks(t *testing.T) {
 			n++
 			c, err := config.Parse(strings.NewReader(b.body))
 			if err != nil {
-				t.Errorf("%s:%d : %v", b.file, b.line, err)
+				t.Errorf("%s:%d: %v", b.file, b.line, err)
 				continue
 			}
 			if err := c.Validate(44100); err != nil {
-				t.Errorf("%s:%d : %v", b.file, b.line, err)
+				t.Errorf("%s:%d: %v", b.file, b.line, err)
 			}
 		}
 	}
 	if n == 0 {
-		t.Error("aucun bloc YAML trouvé : l'extraction ne marche plus ?")
+		t.Error("no YAML block found: the extraction no longer works?")
 	}
 }
 
-// Le fichier d'exemple est valide, et chaque profil, ampli et effet qu'il nomme existe.
+// The example file is valid, and every profile, amp and effect it names exists.
 func TestExampleConfig(t *testing.T) {
 	c, err := config.Load(filepath.Join(root, "audioprofile.example.yaml"))
 	if err != nil {
@@ -490,6 +490,6 @@ func TestExampleConfig(t *testing.T) {
 		t.Error(err)
 	}
 	if names := c.ProfileNames(); len(names) <= len(audioprofile.Profiles()) {
-		t.Errorf("le fichier d'exemple doit définir au moins un profil nouveau : %v", names)
+		t.Errorf("the example file must define at least one new profile: %v", names)
 	}
 }

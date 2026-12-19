@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// fakeIcecast est un Icecast de poche : assez de protocole pour qu'un encodeur ffmpeg s'y connecte comme à un vrai
-// (PUT avec Expect: 100-continue, le son brut ensuite) et pour recevoir les annonces de titre de l'administration. Il
-// garde ce qu'on lui envoie. Comme le vrai, il refuse une annonce tant qu'aucune source n'est connectée.
+// fakeIcecast is a pocket Icecast: enough protocol for an ffmpeg encoder to connect to it as to a real one
+// (PUT with Expect: 100-continue, the raw sound afterwards) and to receive title announcements from the administration. It
+// keeps what is sent to it. Like the real one, it refuses an announcement as long as no source is connected.
 type fakeIcecast struct {
 	ln net.Listener
 	wg sync.WaitGroup
@@ -20,14 +20,14 @@ type fakeIcecast struct {
 	sources []*fakeSource
 	admin   []adminRequest
 
-	// dropFirstAfter : coupe la première connexion source après ce nombre d'octets (0 : jamais), pour simuler un Icecast
-	// qui redémarre.
+	// dropFirstAfter: cuts the first source connection after this number of bytes (0: never), to simulate an Icecast
+	// that restarts.
 	dropFirstAfter int
 }
 
 type fakeSource struct {
 	Method, Path string
-	Header       map[string]string // clés en minuscules
+	Header       map[string]string // lowercase keys
 	mu           sync.Mutex
 	body         []byte
 }
@@ -40,7 +40,7 @@ func (s *fakeSource) Body() []byte {
 
 type adminRequest struct {
 	Query    string
-	Auth     string // l'en-tête Authorization
+	Auth     string // the Authorization header
 	Accepted bool
 }
 
@@ -67,7 +67,7 @@ func newFakeIcecast(t *testing.T) *fakeIcecast {
 	return f
 }
 
-// URL renvoie l'URL de sortie de l'encodeur vers ce faux Icecast.
+// URL returns the encoder's output URL towards this fake Icecast.
 func (f *fakeIcecast) URL(mount string) string {
 	return "icecast://source:hackme@" + f.ln.Addr().String() + mount
 }
@@ -125,7 +125,7 @@ func (f *fakeIcecast) handle(c net.Conn) {
 		return
 	}
 
-	// une source : PUT (ou SOURCE) puis le son jusqu'à la fermeture
+	// a source: PUT (or SOURCE) then the sound until closure
 	src := &fakeSource{Method: method, Path: target, Header: header}
 	f.mu.Lock()
 	f.sources = append(f.sources, src)
@@ -144,7 +144,7 @@ func (f *fakeIcecast) handle(c net.Conn) {
 			size := len(src.body)
 			src.mu.Unlock()
 			if first && drop > 0 && size >= drop {
-				return // la connexion se ferme d'un coup
+				return // the connection closes at once
 			}
 		}
 		if err != nil {

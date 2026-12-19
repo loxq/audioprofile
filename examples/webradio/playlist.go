@@ -10,21 +10,21 @@ import (
 	"strings"
 )
 
-// Track est un morceau à diffuser.
+// Track is a track to broadcast.
 type Track struct {
-	Path    string // fichier à décoder
-	Title   string // ce qu'on annonce aux auditeurs (« Artiste - Titre »)
-	Profile string // profil de traitement pour ce morceau ; vide : le profil par défaut
+	Path    string // file to decode
+	Title   string // what is announced to listeners ("Artist - Title")
+	Profile string // processing profile for this track; empty: the default profile
 }
 
-// scheduler donne le morceau suivant. Remplacez-le par votre planificateur : c'est le seul point d'entrée de
-// votre programme dans cet exemple. Next bloque jusqu'à ce qu'il y ait quelque chose à jouer ; false : plus rien
-// (fin de la diffusion).
+// scheduler gives the next track. Replace it with your own scheduler: it is the only entry point of
+// your program in this example. Next blocks until there is something to play; false: nothing left
+// (end of the broadcast).
 type scheduler interface {
 	Next(ctx context.Context) (Track, bool)
 }
 
-// playlistScheduler rejoue une liste de morceaux, une fois ou en boucle.
+// playlistScheduler replays a list of tracks, once or in a loop.
 type playlistScheduler struct {
 	tracks []Track
 	loop   bool
@@ -46,14 +46,14 @@ func (p *playlistScheduler) Next(ctx context.Context) (Track, bool) {
 	return t, true
 }
 
-// parsePlaylist lit une liste de morceaux, un par ligne :
+// parsePlaylist reads a list of tracks, one per line:
 //
-//	# commentaire
-//	#profile: radio-talk            (vaut pour les morceaux suivants ; « #profile: » seul revient au profil par défaut)
-//	musique/a.mp3                   (le titre annoncé est le nom du fichier)
-//	musique/b.mp3 | Artiste - Titre (tout ce qui suit la première barre verticale)
+//	# comment
+//	#profile: radio-talk            (applies to the following tracks; a bare "#profile:" goes back to the default profile)
+//	music/a.mp3                     (the announced title is the file name)
+//	music/b.mp3 | Artist - Title    (everything after the first vertical bar)
 //
-// Les chemins relatifs sont relatifs à baseDir.
+// Relative paths are relative to baseDir.
 func parsePlaylist(r io.Reader, baseDir string) ([]Track, error) {
 	var tracks []Track
 	profile := ""
@@ -65,12 +65,12 @@ func parsePlaylist(r io.Reader, baseDir string) ([]Track, error) {
 		case strings.HasPrefix(line, "#"):
 			if d, ok := strings.CutPrefix(strings.ToLower(line), "#profile:"); ok {
 				profile = strings.TrimSpace(d)
-			} // les autres lignes « # » sont des commentaires
+			} // the other "#" lines are comments
 		default:
-			path, title, hasTitle := strings.Cut(line, "|") // le titre est ce qui suit la première barre
+			path, title, hasTitle := strings.Cut(line, "|") // the title is what follows the first bar
 			path = strings.TrimSpace(path)
 			if path == "" {
-				return nil, fmt.Errorf("ligne %d : chemin vide", n)
+				return nil, fmt.Errorf("line %d: empty path", n)
 			}
 			if !filepath.IsAbs(path) {
 				path = filepath.Join(baseDir, path)
@@ -85,7 +85,7 @@ func parsePlaylist(r io.Reader, baseDir string) ([]Track, error) {
 		return nil, err
 	}
 	if len(tracks) == 0 {
-		return nil, errors.New("la liste ne contient aucun morceau")
+		return nil, errors.New("the list contains no track")
 	}
 	return tracks, nil
 }

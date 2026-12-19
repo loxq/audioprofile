@@ -5,15 +5,15 @@ import (
 	"math/bits"
 )
 
-// fft est une transformée de Fourier rapide (radix 2, sur place) de taille fixe. Elle sert à l'analyse du spectre de Meter ;
-// elle n'est pas thread-safe (les tampons de travail sont à l'appelant).
+// fft is a fast Fourier transform (radix 2, in place) of fixed size. It is used for Meter's spectrum analysis;
+// it is not thread-safe (the work buffers belong to the caller).
 type fft struct {
 	n        int
-	cos, sin []float64 // les n/2 racines de l'unité, cos(2πk/n) et −sin(2πk/n)
-	rev      []int     // permutation par inversion des bits
+	cos, sin []float64 // the n/2 roots of unity, cos(2πk/n) and −sin(2πk/n)
+	rev      []int     // bit-reversal permutation
 }
 
-// newFFT prépare une transformée de taille n, une puissance de deux d'au moins 2.
+// newFFT prepares a transform of size n, a power of two of at least 2.
 func newFFT(n int) *fft {
 	f := &fft{n: n, cos: make([]float64, n/2), sin: make([]float64, n/2), rev: make([]int, n)}
 	for k := range f.cos {
@@ -27,7 +27,7 @@ func newFFT(n int) *fft {
 	return f
 }
 
-// transform calcule la transformée directe de (re, im), de longueur n, sur place.
+// transform computes the forward transform of (re, im), of length n, in place.
 func (f *fft) transform(re, im []float64) {
 	for i, j := range f.rev {
 		if i < j {

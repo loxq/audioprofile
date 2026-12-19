@@ -20,7 +20,7 @@ func naiveDFT(re, im []float64) ([]float64, []float64) {
 	return outRe, outIm
 }
 
-// La transformée rapide donne celle de la définition, pour plusieurs tailles et des entrées complexes quelconques.
+// The fast transform gives that of the definition, for several sizes and arbitrary complex inputs.
 func TestFFTMatchesNaiveDFT(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	for _, n := range []int{2, 4, 8, 16, 64, 256} {
@@ -32,7 +32,7 @@ func TestFFTMatchesNaiveDFT(t *testing.T) {
 		newFFT(n).transform(re, im)
 		for k := range re {
 			if math.Abs(re[k]-wantRe[k]) > 1e-9 || math.Abs(im[k]-wantIm[k]) > 1e-9 {
-				t.Fatalf("n=%d, case %d : (%g, %g), attendu (%g, %g)", n, k, re[k], im[k], wantRe[k], wantIm[k])
+				t.Fatalf("n=%d, bin %d: (%g, %g), want (%g, %g)", n, k, re[k], im[k], wantRe[k], wantIm[k])
 			}
 		}
 	}
@@ -41,16 +41,16 @@ func TestFFTMatchesNaiveDFT(t *testing.T) {
 func TestFFTKnownSignals(t *testing.T) {
 	const n = 1024
 	f := newFFT(n)
-	// une impulsion a un spectre plat
+	// an impulse has a flat spectrum
 	re, im := make([]float64, n), make([]float64, n)
 	re[0] = 1
 	f.transform(re, im)
 	for k := range re {
 		if math.Abs(re[k]-1) > 1e-12 || math.Abs(im[k]) > 1e-12 {
-			t.Fatalf("impulsion : case %d = (%g, %g)", k, re[k], im[k])
+			t.Fatalf("impulsion: case %d = (%g, %g)", k, re[k], im[k])
 		}
 	}
-	// un cosinus de 100 cycles tombe dans la case 100 (et sa symétrique), d'amplitude n/2
+	// a cosine of 100 cycles falls in bin 100 (and its mirror), with amplitude n/2
 	for i := range re {
 		re[i], im[i] = math.Cos(2*math.Pi*100*float64(i)/n), 0
 	}
@@ -59,13 +59,13 @@ func TestFFTKnownSignals(t *testing.T) {
 		mag := math.Hypot(re[k], im[k])
 		if k == 100 || k == n-100 {
 			if math.Abs(mag-n/2) > 1e-6 {
-				t.Errorf("case %d : %g, attendu %d", k, mag, n/2)
+				t.Errorf("bin %d: %g, want %d", k, mag, n/2)
 			}
 		} else if mag > 1e-6 {
-			t.Errorf("case %d : %g, attendu 0", k, mag)
+			t.Errorf("bin %d: %g, want 0", k, mag)
 		}
 	}
-	// Parseval : l'énergie est conservée (à un facteur n près)
+	// Parseval: energy is conserved (up to a factor n)
 	rng := rand.New(rand.NewSource(2))
 	var energy float64
 	for i := range re {
@@ -78,6 +78,6 @@ func TestFFTKnownSignals(t *testing.T) {
 		spectral += re[k]*re[k] + im[k]*im[k]
 	}
 	if math.Abs(spectral/n-energy) > 1e-6*energy {
-		t.Errorf("Parseval : %g contre %g", spectral/n, energy)
+		t.Errorf("Parseval: %g versus %g", spectral/n, energy)
 	}
 }

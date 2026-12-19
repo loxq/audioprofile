@@ -6,30 +6,30 @@ import (
 	"sort"
 )
 
-// Loudness est le résultat d'une mesure de sonie selon l'UIT-R BS.1770-4 et l'EBU R128.
+// Loudness is the result of a loudness measurement according to ITU-R BS.1770-4 and EBU R128.
 type Loudness struct {
-	IntegratedLUFS float64 // sonie intégrée, avec double porte (−70 LUFS absolu, −10 LU relatif) ; valable si Valid
-	RangeLU        float64 // plage de sonie (LRA, EBU Tech 3342), en LU ; valable si HasRange
-	PeakDBFS       float64 // crête d'échantillon, en dBFS (silenceLevelDB pour du silence)
+	IntegratedLUFS float64 // integrated loudness, with double gating (−70 LUFS absolute, −10 LU relative); valid if Valid
+	RangeLU        float64 // loudness range (LRA, EBU Tech 3342), in LU; valid if HasRange
+	PeakDBFS       float64 // sample peak, in dBFS (silenceLevelDB for silence)
 
-	Valid    bool // au moins un bloc de 400 ms au-dessus de la porte : IntegratedLUFS a un sens
-	HasRange bool // au moins un niveau à court terme (3 s) au-dessus de la porte : RangeLU a un sens
+	Valid    bool // at least one 400 ms block above the gate: IntegratedLUFS is meaningful
+	HasRange bool // at least one short-term level (3 s) above the gate: RangeLU is meaningful
 }
 
 const (
-	lufsOffset      = -0.691 // décalage de l'UIT-R BS.1770 : −0,691 + 10·log10(somme des carrés filtrés)
-	absoluteGateLU  = -70.0  // porte absolue
-	relativeGateLU  = -10.0  // porte relative de la sonie intégrée
-	rangeGateLU     = -20.0  // porte relative de la plage de sonie
-	loudnessHopMs   = 100.0  // pas des blocs : un bloc de 400 ms toutes les 100 ms (recouvrement de 75 %)
-	momentaryBlocks = 4      // 400 ms = 4 pas
-	shortTermBlocks = 30     // 3 s = 30 pas
+	lufsOffset      = -0.691 // offset of ITU-R BS.1770: −0.691 + 10·log10(sum of the filtered squares)
+	absoluteGateLU  = -70.0  // absolute gate
+	relativeGateLU  = -10.0  // relative gate of the integrated loudness
+	rangeGateLU     = -20.0  // relative gate of the loudness range
+	loudnessHopMs   = 100.0  // block step: one 400 ms block every 100 ms (75% overlap)
+	momentaryBlocks = 4      // 400 ms = 4 steps
+	shortTermBlocks = 30     // 3 s = 30 steps
 )
 
-// kWeighting renvoie les deux filtres de la pondération K de l'UIT-R BS.1770 : un shelf aigu
-// (+4 dB vers 1,7 kHz, qui modélise la tête) puis un passe-haut (38 Hz). Les coefficients sont
-// calculés pour la fréquence d'échantillonnage (formules de libebur128) ; à 48 kHz, ils
-// retombent sur ceux de la table de la recommandation.
+// kWeighting returns the two filters of the K-weighting of ITU-R BS.1770: a high shelf
+// (+4 dB around 1.7 kHz, which models the head) then a high-pass (38 Hz). The coefficients are
+// computed for the sample rate (libebur128 formulas); at 48 kHz, they
+// fall back on those of the recommendation's table.
 func kWeighting(fs float64) (shelf, highPass coeffs) {
 	{
 		const f0, gainDB, q = 1681.974450955533, 3.999843853973347, 0.7071752369554196
@@ -54,29 +54,29 @@ func kWeighting(fs float64) (shelf, highPass coeffs) {
 	return
 }
 
-// LoudnessMeter mesure la sonie d'un flux PCM (s16le, entrelacé) au fil de l'eau : il
-// reçoit les octets par Write, par morceaux de n'importe quelle taille, et ne garde en
-// mémoire que l'énergie de chaque pas de 100 ms.
+// LoudnessMeter measures the loudness of a PCM stream (s16le, interleaved) on the fly: it
+// receives bytes through Write, in pieces of any size, and keeps in
+// memory only the energy of each 100 ms step.
 //
-// Tous les canaux ont le même poids : c'est exact en mono et en stéréo, approché au-delà
-// (la recommandation pondère les canaux d'ambiance de 5.1 et ignore le canal des basses).
+// All channels have the same weight: this is exact in mono and stereo, approximate beyond
+// (the recommendation weights the surround channels of 5.1 and ignores the bass channel).
 type LoudnessMeter struct {
 	channels int
-	hop      int // trames par pas de 100 ms
+	hop      int // frames per 100 ms step
 	valid    bool
 
-	shelf, hp [][2]biquad // un couple de filtres par canal : [0] = shelf, [1] = passe-haut
-	pending   []byte      // octets d'une trame incomplète
+	shelf, hp [][2]biquad // a pair of filters per channel: [0] = shelf, [1] = high-pass
+	pending   []byte      // bytes of an incomplete frame
 
-	acc   float64   // somme des carrés filtrés du pas en cours, tous canaux confondus
-	inHop int       // trames dans le pas en cours
-	steps []float64 // énergie moyenne de chaque pas terminé (somme sur les canaux, par échantillon)
-	peak  float64   // plus grande valeur absolue vue (échelle 16 bits)
+	acc   float64   // sum of the filtered squares of the current step, all channels combined
+	inHop int       // frames in the current step
+	steps []float64 // mean energy of each finished step (sum over the channels, per sample)
+	peak  float64   // largest absolute value seen (16-bit scale)
 }
 
-// NewLoudnessMeter renvoie un mesureur de sonie pour un flux de sampleRate Hz et channels
-// canaux. Avec des paramètres invalides, il ignore ce qu'on lui envoie et ne produit aucun
-// résultat valable.
+// NewLoudnessMeter returns a loudness meter for a stream of sampleRate Hz and channels
+// channels. With invalid parameters, it ignores what is sent to it and produces no
+// valid result.
 func NewLoudnessMeter(sampleRate, channels int) *LoudnessMeter {
 	m := &LoudnessMeter{channels: channels}
 	if sampleRate <= 0 || channels < 1 {
@@ -95,7 +95,7 @@ func NewLoudnessMeter(sampleRate, channels int) *LoudnessMeter {
 	return m
 }
 
-// Write ajoute des échantillons à la mesure. Il renvoie toujours len(p), nil.
+// Write adds samples to the measurement. It always returns len(p), nil.
 func (m *LoudnessMeter) Write(p []byte) (int, error) {
 	n := len(p)
 	if !m.valid {
@@ -121,7 +121,7 @@ func (m *LoudnessMeter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// frame traite une trame complète.
+// frame processes a complete frame.
 func (m *LoudnessMeter) frame(b []byte) {
 	for ch := 0; ch < m.channels; ch++ {
 		v := float64(int16(uint16(b[2*ch]) | uint16(b[2*ch+1])<<8))
@@ -136,17 +136,17 @@ func (m *LoudnessMeter) frame(b []byte) {
 	}
 }
 
-// lufs convertit une énergie moyenne (somme sur les canaux) en LUFS.
+// lufs converts a mean energy (sum over the channels) to LUFS.
 func lufs(energy float64) float64 { return lufsOffset + 10*math.Log10(energy) }
 
-// Loudness renvoie la mesure sur tout ce qui a été reçu. Elle peut être appelée à tout moment,
-// et la mesure peut continuer ensuite.
+// Loudness returns the measurement over everything received. It can be called at any time,
+// and the measurement can continue afterwards.
 func (m *LoudnessMeter) Loudness() Loudness {
 	res := Loudness{PeakDBFS: silenceLevelDB}
 	if m.peak > 0 {
 		res.PeakDBFS = 20 * math.Log10(m.peak/32768)
 	}
-	// blocs de 400 ms (moyenne de 4 pas) et niveaux à court terme de 3 s (moyenne de 30 pas)
+	// 400 ms blocks (average of 4 steps) and 3 s short-term levels (average of 30 steps)
 	blocks := slidingMean(m.steps, momentaryBlocks)
 	if g, ok := gatedMean(blocks, absoluteGateLU, relativeGateLU); ok {
 		res.IntegratedLUFS, res.Valid = lufs(g), true
@@ -158,7 +158,7 @@ func (m *LoudnessMeter) Loudness() Loudness {
 	return res
 }
 
-// slidingMean renvoie la moyenne glissante, sur n valeurs, de v (une valeur par fenêtre complète).
+// slidingMean returns the sliding mean, over n values, of v (one value per complete window).
 func slidingMean(v []float64, n int) []float64 {
 	if len(v) < n {
 		return nil
@@ -177,9 +177,9 @@ func slidingMean(v []float64, n int) []float64 {
 	return out
 }
 
-// gatedMean applique la porte absolue (absLU) puis la porte relative (relLU sous la moyenne des
-// blocs restants) à des énergies de blocs, et renvoie l'énergie moyenne des blocs retenus.
-// Les deux portes se calculent sur la moyenne des énergies, jamais sur une moyenne de LUFS.
+// gatedMean applies the absolute gate (absLU) then the relative gate (relLU below the mean of the
+// remaining blocks) to block energies, and returns the mean energy of the retained blocks.
+// Both gates are computed on the mean of the energies, never on a mean of LUFS.
 func gatedMean(energies []float64, absLU, relLU float64) (float64, bool) {
 	absE := math.Pow(10, (absLU-lufsOffset)/10)
 	mean := func(keep func(e float64) bool) (float64, int) {
@@ -205,8 +205,8 @@ func gatedMean(energies []float64, absLU, relLU float64) (float64, bool) {
 	return g, n > 0
 }
 
-// loudnessRange calcule la plage de sonie (EBU Tech 3342) à partir des énergies à court terme :
-// porte absolue de −70 LUFS, porte relative de −20 LU, puis écart entre les centiles 10 % et 95 %.
+// loudnessRange computes the loudness range (EBU Tech 3342) from the short-term energies:
+// absolute gate at −70 LUFS, relative gate at −20 LU, then the gap between the 10% and 95% percentiles.
 func loudnessRange(shortTerm []float64) (float64, bool) {
 	absE := math.Pow(10, (absoluteGateLU-lufsOffset)/10)
 	var s float64
@@ -235,8 +235,8 @@ func loudnessRange(shortTerm []float64) (float64, bool) {
 	return at(0.95) - at(0.10), true
 }
 
-// MeasureLoudness lit tout src et renvoie sa sonie. Rien n'est gardé en mémoire à part
-// l'énergie de chaque pas de 100 ms (environ 10 valeurs par seconde).
+// MeasureLoudness reads all of src and returns its loudness. Nothing is kept in memory apart from
+// the energy of each 100 ms step (about 10 values per second).
 func MeasureLoudness(src io.Reader, sampleRate, channels int) (Loudness, error) {
 	m := NewLoudnessMeter(sampleRate, channels)
 	_, err := io.Copy(m, src)

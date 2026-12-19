@@ -9,41 +9,41 @@ import (
 	"github.com/loxq/audioprofile"
 )
 
-// Les exemples travaillent sur des signaux synthétiques : tone(freq, amp, secondes, canaux) est une sinusoïde
-// d'amplitude amp (sur 32767) à 44,1 kHz. Dans un vrai programme, src est le flux PCM de votre application.
+// The examples work on synthetic signals: tone(freq, amp, seconds, channels) is a sine wave
+// of amplitude amp (out of 32767) at 44.1 kHz. In a real program, src is your application's PCM stream.
 
 func Example() {
-	src := bytes.NewReader(tone(1000, 30000, 1, 2)) // crête à −0,8 dBFS
+	src := bytes.NewReader(tone(1000, 30000, 1, 2)) // peak at −0.8 dBFS
 
-	// Chaque brique enveloppe la précédente : rien n'est calculé avant qu'on lise r.
+	// Each block wraps the previous one: nothing is computed until r is read.
 	var r io.Reader = src
-	r = audioprofile.HighPassFilter(r, 44100, 2, 80, 2) // coupe sous 80 Hz
+	r = audioprofile.HighPassFilter(r, 44100, 2, 80, 2) // cuts below 80 Hz
 	r = audioprofile.Compressor(r, 44100, 2, audioprofile.CompressorSettings{ThresholdDB: -18, Ratio: 3, AttackMs: 10, ReleaseMs: 120, KneeDB: 6})
-	r = audioprofile.Limiter(r, 44100, 2, audioprofile.LimiterSettings{CeilingDB: -3}) // crêtes sous −3 dBFS
+	r = audioprofile.Limiter(r, 44100, 2, audioprofile.LimiterSettings{CeilingDB: -3}) // peaks under −3 dBFS
 
 	out, _ := io.ReadAll(r)
-	fmt.Println(len(out), "octets en sortie")
-	fmt.Println("crêtes sous -3 dBFS :", peak(out) <= ceiling(-3))
+	fmt.Println(len(out), "bytes out")
+	fmt.Println("peaks under -3 dBFS:", peak(out) <= ceiling(-3))
 	// Output:
-	// 176400 octets en sortie
-	// crêtes sous -3 dBFS : true
+	// 176400 bytes out
+	// peaks under -3 dBFS: true
 }
 
 func ExampleApplyProfile() {
 	in := tone(60, 8000, 1, 2)
 
-	// le profil Rock à 80 % de son intensité (0 = aucun effet, 1 = complet, jusqu'à 3 pour l'exagérer)
+	// the Rock profile at 80% of its intensity (0 = no effect, 1 = full, up to 3 to exaggerate it)
 	out, _ := io.ReadAll(audioprofile.ApplyProfile(bytes.NewReader(in), 44100, 2, audioprofile.Rock, 0.8))
 
-	fmt.Println("même longueur :", len(out) == len(in))
-	fmt.Println("signal modifié :", !bytes.Equal(out, in))
+	fmt.Println("same length:", len(out) == len(in))
+	fmt.Println("signal modified:", !bytes.Equal(out, in))
 	// Output:
-	// même longueur : true
-	// signal modifié : true
+	// same length: true
+	// signal modified: true
 }
 
 func ExampleParseProfile() {
-	p, ok := audioprofile.ParseProfile("Rock") // la casse est ignorée
+	p, ok := audioprofile.ParseProfile("Rock") // case is ignored
 	fmt.Println(p, ok)
 
 	_, ok = audioprofile.ParseProfile("metal")
@@ -61,76 +61,76 @@ func ExampleParseProfile() {
 }
 
 func ExampleProfile_Settings() {
-	// les réglages complets d'un profil, en copie : on les modifie à volonté
+	// the full settings of a profile, as a copy: modify them at will
 	s := audioprofile.Rock.Settings()
-	fmt.Println(len(s.Bands), "bandes, compresseur :", s.Compression != nil)
+	fmt.Println(len(s.Bands), "bands, compressor:", s.Compression != nil)
 
-	s.Compression = nil                                      // sans compresseur
-	s.Bands[0].GainDB = 8                                    // et des basses plus fortes
-	s.Limiter = &audioprofile.LimiterSettings{CeilingDB: -1} // avec un limiteur
+	s.Compression = nil                                      // without the compressor
+	s.Bands[0].GainDB = 8                                    // and louder bass
+	s.Limiter = &audioprofile.LimiterSettings{CeilingDB: -1} // with a limiter
 
 	r := audioprofile.ApplyProfileSettings(bytes.NewReader(tone(60, 8000, 1, 2)), 44100, 2, s, 1)
 	out, _ := io.ReadAll(r)
-	fmt.Println(len(out), "octets")
+	fmt.Println(len(out), "bytes")
 	// Output:
-	// 4 bandes, compresseur : true
-	// 176400 octets
+	// 4 bands, compressor: true
+	// 176400 bytes
 }
 
 func ExampleEqualizer() {
-	// une cloche de +6 dB à 1 kHz : le gain demandé est atteint exactement à la fréquence centrale
+	// a +6 dB bell at 1 kHz: the requested gain is reached exactly at the center frequency
 	bands := []audioprofile.Band{{Type: audioprofile.Peaking, FreqHz: 1000, GainDB: 6, Q: 1}}
 
 	in := tone(1000, 8000, 1, 1)
 	out, _ := io.ReadAll(audioprofile.Equalizer(bytes.NewReader(in), 44100, 1, bands))
-	fmt.Printf("%+.0f dB à 1 kHz\n", levelDB(out, 1)-levelDB(in, 1))
-	// Output: +6 dB à 1 kHz
+	fmt.Printf("%+.0f dB at 1 kHz\n", levelDB(out, 1)-levelDB(in, 1))
+	// Output: +6 dB at 1 kHz
 }
 
 func ExampleHighPassFilter() {
-	// Butterworth d'ordre 2 à 1 kHz : 12 dB par octave, donc −24 dB deux octaves plus bas
+	// 2nd-order Butterworth at 1 kHz: 12 dB per octave, hence −24 dB two octaves lower
 	in := tone(250, 8000, 1, 1)
 	out, _ := io.ReadAll(audioprofile.HighPassFilter(bytes.NewReader(in), 44100, 1, 1000, 2))
-	fmt.Printf("%.0f dB à 250 Hz\n", levelDB(out, 1)-levelDB(in, 1))
-	// Output: -24 dB à 250 Hz
+	fmt.Printf("%.0f dB at 250 Hz\n", levelDB(out, 1)-levelDB(in, 1))
+	// Output: -24 dB at 250 Hz
 }
 
 func ExampleCompressor() {
 	in := tone(1000, 16000, 1, 1)
 	out, _ := io.ReadAll(audioprofile.Compressor(bytes.NewReader(in), 44100, 1, audioprofile.CompressorSettings{
-		ThresholdDB: -20, // au-delà de ce niveau, le signal est réduit
+		ThresholdDB: -20, // above this level, the signal is reduced
 		Ratio:       4,   // 4:1
 		AttackMs:    1,
 		ReleaseMs:   50,
 	}))
-	fmt.Printf("réduction : %.0f dB\n", levelDB(in, 1)-levelDB(out, 1))
-	// Output: réduction : 10 dB
+	fmt.Printf("reduction: %.0f dB\n", levelDB(in, 1)-levelDB(out, 1))
+	// Output: reduction: 10 dB
 }
 
 func ExampleLimiter() {
-	in := tone(1000, 30000, 1, 2) // crête à −0,8 dBFS
+	in := tone(1000, 30000, 1, 2) // peak at −0.8 dBFS
 	out, _ := io.ReadAll(audioprofile.Limiter(bytes.NewReader(in), 44100, 2, audioprofile.LimiterSettings{CeilingDB: -3}))
 
-	// aucune crête au-dessus du plafond, et la sortie est recalée sur l'entrée (même longueur)
+	// no peak above the ceiling, and the output is realigned with the input (same length)
 	fmt.Println(peak(out) <= ceiling(-3), len(out) == len(in))
 	// Output: true true
 }
 
 func ExampleTubeAmp() {
-	// le préréglage « crunch », fait pour un morceau complet : le niveau reste proche de l'entrée
+	// the "crunch" preset, made for a full track: the level stays close to the input
 	in := tone(200, 8000, 1, 1)
-	s := audioprofile.AmpCrunch.Settings().Scaled(1.5) // 1,5 = plus marqué
+	s := audioprofile.AmpCrunch.Settings().Scaled(1.5) // 1.5 = more pronounced
 	out, _ := io.ReadAll(audioprofile.TubeAmp(bytes.NewReader(in), 44100, 1, s))
 
-	fmt.Println("signal saturé :", !bytes.Equal(out, in))
-	fmt.Println("niveau à 1 dB près :", math.Abs(levelDB(out, 1)-levelDB(in, 1)) < 1)
+	fmt.Println("saturated signal:", !bytes.Equal(out, in))
+	fmt.Println("level within 1 dB:", math.Abs(levelDB(out, 1)-levelDB(in, 1)) < 1)
 	// Output:
-	// signal saturé : true
-	// niveau à 1 dB près : true
+	// saturated signal: true
+	// level within 1 dB: true
 }
 
 func ExampleDelay() {
-	// une impulsion d'amplitude 20000 dans un flux stéréo
+	// an impulse of amplitude 20000 in a stereo stream
 	in := make([]byte, 2*44100*4)
 	in[0], in[1] = 0x20, 0x4e
 
@@ -138,50 +138,50 @@ func ExampleDelay() {
 		TimeMs: 100, Feedback: 0.5, Mix: 0.5,
 	}))
 
-	// le signal sec, puis un écho toutes les 100 ms (4410 trames), deux fois plus faible à chaque fois
+	// the dry signal, then an echo every 100 ms (4410 frames), half as loud each time
 	fmt.Println(frame(out, 0), frame(out, 4410), frame(out, 8820))
 	// Output: 20000 10000 5000
 }
 
 func ExampleMeasureLoudness() {
-	// une sinusoïde stéréo de 10 s, crête à −20 dBFS
+	// a 10 s stereo sine, peak at −20 dBFS
 	l, err := audioprofile.MeasureLoudness(bytes.NewReader(tone(1000, 3277, 10, 2)), 44100, 2)
-	fmt.Printf("%.1f LUFS, valide : %v, erreur : %v\n", l.IntegratedLUFS, l.Valid, err)
-	// Output: -20.0 LUFS, valide : true, erreur : <nil>
+	fmt.Printf("%.1f LUFS, valid: %v, error: %v\n", l.IntegratedLUFS, l.Valid, err)
+	// Output: -20.0 LUFS, valid: true, error: <nil>
 }
 
 func ExampleNormalizeLoudness() {
 	in := tone(1000, 3277, 10, 2) // −20 LUFS
 
-	// −23 LUFS (diffusion EBU R128), crêtes sous −1 dBFS
+	// −23 LUFS (EBU R128 broadcast), peaks under −1 dBFS
 	out, res, err := audioprofile.NormalizeLoudness(in, 44100, 2, audioprofile.NormalizeOptions{TargetLUFS: -23, CeilingDB: -1})
-	fmt.Printf("avant %.1f LUFS, après %.1f LUFS, gain %.1f dB, atteint : %v, erreur : %v\n",
+	fmt.Printf("before %.1f LUFS, after %.1f LUFS, gain %.1f dB, reached: %v, error: %v\n",
 		res.Before.IntegratedLUFS, res.After.IntegratedLUFS, res.GainDB, res.Reached, err)
 	fmt.Println(len(out) == len(in))
 	// Output:
-	// avant -20.0 LUFS, après -23.0 LUFS, gain -3.0 dB, atteint : true, erreur : <nil>
+	// before -20.0 LUFS, after -23.0 LUFS, gain -3.0 dB, reached: true, error: <nil>
 	// true
 }
 
 func ExampleMatchGains() {
 	original := tone(1000, 8000, 3, 1)
 	louder, _ := io.ReadAll(audioprofile.Equalizer(bytes.NewReader(original), 44100, 1,
-		[]audioprofile.Band{{Type: audioprofile.Gain, GainDB: 6}})) // un traitement qui monte le niveau de 6 dB
+		[]audioprofile.Band{{Type: audioprofile.Gain, GainDB: 6}})) // a processing that raises the level by 6 dB
 
-	// pour comparer à sonie égale, on baisse le plus fort : on ne relève jamais rien
+	// to compare at equal loudness, we lower the louder one: nothing is ever raised
 	origDB, procDB := audioprofile.MatchGains(original, louder, 44100, 1)
-	fmt.Printf("original %.1f dB, traité %.1f dB\n", origDB, procDB)
+	fmt.Printf("original %.1f dB, processed %.1f dB\n", origDB, procDB)
 
-	// un vrai A/B : les deux sources en alternance toutes les secondes, sans interrompre la musique
+	// a true A/B: both sources alternating every second, without interrupting the music
 	ab := audioprofile.Alternate(audioprofile.ApplyGain(original, origDB), audioprofile.ApplyGain(louder, procDB), 44100, 1, 1)
 	fmt.Println(len(ab) == len(original))
 	// Output:
-	// original 0.0 dB, traité -6.0 dB
+	// original 0.0 dB, processed -6.0 dB
 	// true
 }
 
 func ExampleNewSwitcher() {
-	// la chaîne : un simple gain
+	// the chain: a plain gain
 	gain := func(db float64) func(io.Reader) io.Reader {
 		return func(r io.Reader) io.Reader {
 			return audioprofile.Equalizer(r, 44100, 1, []audioprofile.Band{{Type: audioprofile.Gain, GainDB: db}})
@@ -190,57 +190,57 @@ func ExampleNewSwitcher() {
 	in := tone(440, 8000, 4, 1)
 	sw := audioprofile.NewSwitcher(bytes.NewReader(in), 44100, 1, gain(-12))
 
-	// on lit deux secondes, puis on change de chaîne : le reste sort avec le nouveau réglage, sans clic
+	// we read two seconds, then change the chain: the rest comes out with the new setting, without a click
 	head := make([]byte, 2*44100*2)
 	io.ReadFull(sw, head)
-	sw.Swap(gain(-3)) // sûr depuis n'importe quel goroutine
+	sw.Swap(gain(-3)) // safe from any goroutine
 	rest, _ := io.ReadAll(sw)
 	out := append(head, rest...)
 
-	fmt.Printf("%.0f dB avant, %.0f dB après, %d octets\n",
-		levelDB(out[:2*44100], 1)-levelDB(in[:2*44100], 1),     // la première seconde
-		levelDB(out[3*2*44100:], 1)-levelDB(in[3*2*44100:], 1), // la dernière
+	fmt.Printf("%.0f dB before, %.0f dB after, %d bytes\n",
+		levelDB(out[:2*44100], 1)-levelDB(in[:2*44100], 1),     // the first second
+		levelDB(out[3*2*44100:], 1)-levelDB(in[3*2*44100:], 1), // the last
 		len(out))
-	// Output: -12 dB avant, -3 dB après, 352800 octets
+	// Output: -12 dB before, -3 dB after, 352800 bytes
 }
 
 func ExampleMeter() {
-	// un Meter pour le flux avant la chaîne, un autre pour le flux après : l'écart montre ce que fait la chaîne
+	// one Meter for the stream before the chain, another for the stream after: the gap shows what the chain does
 	in, out := audioprofile.NewMeter(44100, 2), audioprofile.NewMeter(44100, 2)
-	src := bytes.NewReader(tone(1000, 16384, 4, 2)) // un sinus à −6 dBFS, quatre secondes
+	src := bytes.NewReader(tone(1000, 16384, 4, 2)) // a sine at −6 dBFS, four seconds
 
 	gain := []audioprofile.Band{{Type: audioprofile.Gain, GainDB: -6}}
-	chain := audioprofile.Equalizer(in.Wrap(src), 44100, 2, gain) // Wrap rend le flux tel quel, en le mesurant au passage
+	chain := audioprofile.Equalizer(in.Wrap(src), 44100, 2, gain) // Wrap returns the stream as is, measuring it on the way
 	io.Copy(io.Discard, out.Wrap(chain))
 
-	a, b := in.Snapshot(), out.Snapshot() // lisibles depuis n'importe quel goroutine, sans gêner le flux
-	fmt.Printf("crête : %.0f dBFS en entrée, %.0f dBFS en sortie\n", a.PeakDBFS[0], b.PeakDBFS[0])
-	fmt.Printf("sonie à court terme : %.0f LUFS, puis %.0f LUFS (valable : %v)\n", a.ShortTermLUFS, b.ShortTermLUFS, b.ShortTermValid)
-	freqs := in.SpectrumFreqs() // la fréquence centrale de chaque bande du spectre
-	fmt.Printf("%d bandes, de %.0f Hz à %.0f Hz\n", len(a.SpectrumDBFS), freqs[0], freqs[len(freqs)-1])
+	a, b := in.Snapshot(), out.Snapshot() // readable from any goroutine, without disturbing the stream
+	fmt.Printf("peak: %.0f dBFS in, %.0f dBFS out\n", a.PeakDBFS[0], b.PeakDBFS[0])
+	fmt.Printf("short-term loudness: %.0f LUFS, then %.0f LUFS (valid: %v)\n", a.ShortTermLUFS, b.ShortTermLUFS, b.ShortTermValid)
+	freqs := in.SpectrumFreqs() // the center frequency of each spectrum band
+	fmt.Printf("%d bands, from %.0f Hz to %.0f Hz\n", len(a.SpectrumDBFS), freqs[0], freqs[len(freqs)-1])
 	// Output:
-	// crête : -6 dBFS en entrée, -12 dBFS en sortie
-	// sonie à court terme : -6 LUFS, puis -12 LUFS (valable : true)
-	// 64 bandes, de 21 Hz à 18949 Hz
+	// peak: -6 dBFS in, -12 dBFS out
+	// short-term loudness: -6 LUFS, then -12 LUFS (valid: true)
+	// 64 bands, from 21 Hz to 18949 Hz
 }
 
 func ExampleBandsResponse() {
-	// la courbe de l'égaliseur, à tracer sur un analyseur : le gain à chaque fréquence
+	// the equalizer curve, to draw over an analyzer: the gain at each frequency
 	bands := []audioprofile.Band{{Type: audioprofile.Peaking, FreqHz: 1000, GainDB: 6, Q: 1}}
 	r := audioprofile.BandsResponse(44100, bands, []float64{100, 1000, 10000})
-	fmt.Printf("%.1f dB à 1 kHz, %.1f dB à 100 Hz\n", r[1], r[0])
-	// Output: 6.0 dB à 1 kHz, 0.1 dB à 100 Hz
+	fmt.Printf("%.1f dB at 1 kHz, %.1f dB at 100 Hz\n", r[1], r[0])
+	// Output: 6.0 dB at 1 kHz, 0.1 dB at 100 Hz
 }
 
 func ExampleApplyProfileAtLevel() {
-	// des fichiers tous normalisés à −15 LUFS : on le dit, et la sortie reste proche de ce niveau
+	// files all normalized to −15 LUFS: we say so, and the output stays close to that level
 	in := tone(1000, 8000, 2, 2)
 	s := audioprofile.RadioHits.Settings()
 	out, _ := io.ReadAll(audioprofile.ApplyProfileAtLevel(bytes.NewReader(in), 44100, 2, s, 1, -15))
 
-	fmt.Printf("écart compensé : %.1f LU\n", s.LevelOffsetLU)
-	fmt.Println("même longueur :", len(out) == len(in))
+	fmt.Printf("compensated offset: %.1f LU\n", s.LevelOffsetLU)
+	fmt.Println("same length:", len(out) == len(in))
 	// Output:
-	// écart compensé : 5.4 LU
-	// même longueur : true
+	// compensated offset: 5.4 LU
+	// same length: true
 }

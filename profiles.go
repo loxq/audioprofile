@@ -7,32 +7,32 @@ import (
 	"strings"
 )
 
-// Profile est un profil d'égaliseur prédéfini, adapté à un genre musical.
+// Profile is a predefined equalizer profile, suited to a musical genre.
 type Profile int
 
 const (
-	Flat       Profile = iota // aucune correction
-	Rock                      // sourire : basses et aigus relevés, médiums creusés
-	Pop                       // voix en avant, basses et brillance modérées
-	Classical                 // naturel, léger renfort des extrêmes
-	Jazz                      // chaud, médiums doux, aigus aérés
-	HipHop                    // basses profondes, voix détachée
-	Electronic                // sub-basses et aigus marqués, médiums creusés
-	Acoustic                  // naturel, présence des cordes et de l'air
-	Vocal                     // voix parlée / chantée : intelligibilité, graves réduits
-	Tube                      // chaleur d'ampli à tubes sur un morceau complet
+	Flat       Profile = iota // no correction
+	Rock                      // smile: bass and treble raised, mids scooped
+	Pop                       // vocals forward, moderate bass and brightness
+	Classical                 // natural, slight boost of the extremes
+	Jazz                      // warm, soft mids, airy treble
+	HipHop                    // deep bass, detached vocals
+	Electronic                // pronounced sub-bass and treble, scooped mids
+	Acoustic                  // natural, presence of the strings and of the air
+	Vocal                     // spoken / sung voice: intelligibility, reduced bass
+	Tube                      // warmth of a tube amplifier on a full track
 
-	// Profils « radio » : chaîne complète de traitement de diffusion (égalisation,
-	// compression multibande, élargissement stéréo, limiteur à −1 dBFS). Ils sont
-	// niveau ramené vers une valeur commune (plus fort pour un morceau calme, plus faible
-	// pour un master très fort) : voir profiles_radio.go.
-	RadioHits    // hits actuels : fort, brillant, large
-	RadioRock    // rock : médiums agressifs, bas serrés, saturation légère
-	RadioUrban   // hip-hop, R&B : basses profondes, aigus nets
-	RadioClub    // dance : basses puissantes, limitation franche, très large
-	RadioTalk    // voix parlée : intelligibilité, niveau régulier, image centrée
-	RadioGold    // classiques : chaleur et présence, caractère d'époque préservé
-	RadioNatural // diffusion transparente : dynamique naturelle, contrôle léger
+	// "Radio" profiles: full broadcast processing chain (equalization,
+	// multiband compression, stereo widening, limiter at −1 dBFS). Their level is
+	// brought back toward a common value (louder for a quiet track, quieter
+	// for a very loud master): see profiles_radio.go.
+	RadioHits    // current hits: loud, bright, wide
+	RadioRock    // rock: aggressive mids, tight bass, light saturation
+	RadioUrban   // hip-hop, R&B: deep bass, crisp treble
+	RadioClub    // dance: powerful bass, hard limiting, very wide
+	RadioTalk    // spoken voice: intelligibility, steady level, centered image
+	RadioGold    // classics: warmth and presence, period character preserved
+	RadioNatural // transparent broadcast: natural dynamics, light control
 	numProfiles
 )
 
@@ -43,9 +43,9 @@ var profileNames = [numProfiles]string{
 	RadioTalk: "radio-talk", RadioGold: "radio-gold", RadioNatural: "radio-natural",
 }
 
-// profileBands donne la courbe de chaque profil à intensité 1. Ces valeurs
-// sont des points de départ raisonnables, pas une norme : il n'existe pas de
-// standard officiel de ces courbes.
+// profileBands gives the curve of each profile at intensity 1. These values
+// are reasonable starting points, not a standard: there is no
+// official standard for these curves.
 var profileBands = [numProfiles][]Band{
 	Flat: nil,
 	Rock: {
@@ -132,18 +132,18 @@ var profileBands = [numProfiles][]Band{
 	RadioNatural: nil,
 }
 
-// profileCompression donne, pour les profils qui en ont, le compresseur
-// appliqué juste après l'égalisation, à intensité 1 (nil = aucun).
+// profileCompression gives, for the profiles that have one, the compressor
+// applied right after the equalization, at intensity 1 (nil = none).
 var profileCompression = [numProfiles]*CompressorSettings{
 	Rock:       {ThresholdDB: -20, Ratio: 3, AttackMs: 10, ReleaseMs: 120, KneeDB: 6},
 	Pop:        {ThresholdDB: -20, Ratio: 2.5, AttackMs: 15, ReleaseMs: 150, KneeDB: 6, MakeupDB: 2.5},
 	HipHop:     {ThresholdDB: -20, Ratio: 3, AttackMs: 20, ReleaseMs: 100, KneeDB: 6, MakeupDB: 1.5},
 	Electronic: {ThresholdDB: -20, Ratio: 4, AttackMs: 5, ReleaseMs: 80, KneeDB: 6, MakeupDB: 1.5},
 	Vocal:      {ThresholdDB: -22, Ratio: 3, AttackMs: 5, ReleaseMs: 150, KneeDB: 6, MakeupDB: 3},
-	Tube:       {ThresholdDB: -20, Ratio: 1.8, AttackMs: 15, ReleaseMs: 150, KneeDB: 6}, // léger affaissement (sag)
+	Tube:       {ThresholdDB: -20, Ratio: 1.8, AttackMs: 15, ReleaseMs: 150, KneeDB: 6}, // slight sag
 
-	// profils radio : AGC, compresseur large bande très lent qui nivelle les écarts de volume
-	// d'un morceau à l'autre avant la compression par bandes
+	// radio profiles: AGC, a very slow wideband compressor that levels the volume differences
+	// from one track to the next before the per-band compression
 	RadioHits:    {ThresholdDB: -22, Ratio: 1.5, AttackMs: 150, ReleaseMs: 1200, KneeDB: 6, MakeupDB: 7.5},
 	RadioRock:    {ThresholdDB: -22, Ratio: 1.5, AttackMs: 150, ReleaseMs: 1200, KneeDB: 6, MakeupDB: 5},
 	RadioUrban:   {ThresholdDB: -22, Ratio: 1.5, AttackMs: 150, ReleaseMs: 1200, KneeDB: 6, MakeupDB: 6},
@@ -153,10 +153,10 @@ var profileCompression = [numProfiles]*CompressorSettings{
 	RadioNatural: {ThresholdDB: -22, Ratio: 1.3, AttackMs: 200, ReleaseMs: 1500, KneeDB: 6, MakeupDB: 3.5},
 }
 
-// profileSaturation donne, pour les profils qui en ont, la saturation douce et
-// le gain de sortie appliqués après le compresseur, à intensité 1.
-// driveDB : gain poussé dans la saturation (plus c'est haut, plus le grain est marqué) ;
-// outputDB : gain de sortie final, pour régler le niveau après saturation.
+// profileSaturation gives, for the profiles that have one, the soft saturation and
+// the output gain applied after the compressor, at intensity 1.
+// driveDB: gain pushed into the saturation (the higher, the more pronounced the grain);
+// outputDB: final output gain, to set the level after saturation.
 var profileSaturation = [numProfiles]saturation{
 	Rock:       {driveDB: 6, outputDB: -1},
 	HipHop:     {driveDB: 3, outputDB: 0},
@@ -168,7 +168,7 @@ var profileSaturation = [numProfiles]saturation{
 	RadioGold:  {driveDB: 3, bias: 0.3},
 }
 
-// Profiles renvoie tous les profils disponibles.
+// Profiles returns all available profiles.
 func Profiles() []Profile {
 	ps := make([]Profile, numProfiles)
 	for i := range ps {
@@ -177,7 +177,7 @@ func Profiles() []Profile {
 	return ps
 }
 
-// String renvoie le nom du profil ("rock", "pop"...), ou "unknown".
+// String returns the profile name ("rock", "pop"...), or "unknown".
 func (p Profile) String() string {
 	if p < 0 || p >= numProfiles {
 		return "unknown"
@@ -185,7 +185,7 @@ func (p Profile) String() string {
 	return profileNames[p]
 }
 
-// ParseProfile retrouve un profil par son nom (insensible à la casse).
+// ParseProfile finds a profile by its name (case-insensitive).
 func ParseProfile(name string) (Profile, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	for i, n := range profileNames {
@@ -196,10 +196,10 @@ func ParseProfile(name string) (Profile, bool) {
 	return Flat, false
 }
 
-// Bands renvoie une copie des bandes d'égalisation du profil à intensité 1 (nil
-// pour Flat, RadioNatural ou un profil inconnu). Utile pour les afficher ou partir
-// d'un profil pour construire le sien avec Equalizer. Pour un profil radio, ce n'est
-// que son égalisation : multibande, élargissement et limiteur n'y sont pas.
+// Bands returns a copy of the profile's equalization bands at intensity 1 (nil
+// for Flat, RadioNatural or an unknown profile). Useful to display them or to start
+// from a profile to build your own with Equalizer. For a radio profile, this is
+// only its equalization: multiband, widening and limiter are not in it.
 func (p Profile) Bands() []Band {
 	if p < 0 || p >= numProfiles {
 		return nil
@@ -207,36 +207,36 @@ func (p Profile) Bands() []Band {
 	return append([]Band(nil), profileBands[p]...)
 }
 
-// MaxIntensity est l'intensité maximale acceptée par ApplyProfile.
+// MaxIntensity is the maximum intensity accepted by ApplyProfile.
 const MaxIntensity = 3.0
 
-// ApplyProfile applique un profil prédéfini à un flux PCM (s16le, entrelacé).
+// ApplyProfile applies a predefined profile to a PCM stream (s16le, interleaved).
 //
-// intensity met la courbe à l'échelle : 0 = aucun effet, 1 = profil complet,
-// au-delà de 1 = profil exagéré (gains, ratio du compresseur et drive de la
-// saturation multipliés d'autant). Les valeurs sont ramenées dans
-// [0, MaxIntensity]. Au-delà de 1, le niveau n'est plus calibré sur celui de
-// l'entrée et un signal très fort peut écrêter.
+// intensity scales the curve: 0 = no effect, 1 = full profile,
+// above 1 = exaggerated profile (gains, compressor ratio and saturation
+// drive multiplied accordingly). Values are clamped to
+// [0, MaxIntensity]. Above 1, the level is no longer calibrated to that of
+// the input and a very loud signal may clip.
 //
-// Certains profils (Rock) ajoutent aussi un compresseur, puis une saturation
-// douce suivie d'un gain de sortie : leur dosage suit l'intensité (0 = aucun effet).
+// Some profiles (Rock) also add a compressor, then a soft saturation
+// followed by an output gain: their dosage follows the intensity (0 = no effect).
 //
-// Pour éviter l'écrêtage, un gain global négatif est ajouté automatiquement :
-// il ramène à 0 dB la fréquence la plus renforcée par le profil. Le volume
-// perçu baisse donc d'autant ; compensez-le au besoin en aval.
+// To avoid clipping, a negative global gain is added automatically:
+// it brings back to 0 dB the frequency most boosted by the profile. The perceived
+// volume therefore drops by as much; compensate for it downstream if needed.
 //
-// Les profils radio (RadioHits, RadioRock…) ajoutent une compression multibande, un
-// élargissement stéréo et un limiteur à −1 dBFS. Ils n'ont pas de gain automatique
-// (le limiteur garantit leur plafond à toute intensité) et leur niveau converge vers une
-// valeur commune : plus fort pour un morceau calme, plus faible pour un master très
-// fort. Voir profiles_radio.go. Leur multibande est ignorée si une
-// séparation dépasse la fréquence de Nyquist (sampleRate < 12 kHz environ).
+// The radio profiles (RadioHits, RadioRock…) add multiband compression, stereo
+// widening and a limiter at −1 dBFS. They have no automatic gain
+// (the limiter guarantees their ceiling at any intensity) and their level converges toward a
+// common value: louder for a quiet track, quieter for a very loud master.
+// See profiles_radio.go. Their multiband is ignored if a
+// crossover exceeds the Nyquist frequency (sampleRate < 12 kHz or so).
 func ApplyProfile(src io.Reader, sampleRate, channels int, p Profile, intensity float64) io.Reader {
 	return ApplyProfileSettings(src, sampleRate, channels, p.Settings(), intensity)
 }
 
-// peakResponseDB renvoie le gain maximal (en dB) de la chaîne de filtres,
-// mesuré sur une grille logarithmique de 20 Hz à presque Nyquist.
+// peakResponseDB returns the maximum gain (in dB) of the filter chain,
+// measured on a logarithmic grid from 20 Hz to almost Nyquist.
 func peakResponseDB(fs float64, chain []coeffs) float64 {
 	const points = 400
 	lo, hi := 20.0, math.Min(20000, fs/2*0.99)

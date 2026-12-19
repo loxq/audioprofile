@@ -15,17 +15,17 @@ import (
 	"github.com/loxq/audioprofile/panel"
 )
 
-// Tuner relie le panneau de réglage (paquet panel) à une chaîne vivante : il sait ce que veut dire un état (quel profil,
-// quelles bornes, quels effets), le vérifie et change la chaîne du Switcher. Il implémente panel.Backend.
+// Tuner links the tuning panel (package panel) to a live chain: it knows what a state means (which profile,
+// which bounds, which effects), checks it and changes the chain of the Switcher. It implements panel.Backend.
 type Tuner struct {
 	cfg *config.Config
-	pl  Pipeline // la chaîne de départ : fréquence, canaux
+	pl  Pipeline // the starting chain: rate, channels
 	sw  *audioprofile.Switcher
 
 	mu    sync.Mutex
 	state panel.State
-	in    *audioprofile.Meter // le flux avant la chaîne (nil : pas de mesure)
-	out   *audioprofile.Meter // le flux après
+	in    *audioprofile.Meter // the stream before the chain (nil: no measurement)
+	out   *audioprofile.Meter // the stream after
 }
 
 var (
@@ -33,15 +33,15 @@ var (
 	_ panel.Metered = (*Tuner)(nil)
 )
 
-// NewTuner prépare le panneau : l'état de départ est celui de p (profil ou ampli, effets), avec les valeurs de cfg
-// (qui peut être nil). sw doit être le Switcher dont la chaîne de départ est p.Build(cfg).
+// NewTuner prepares the panel: the starting state is that of p (profile or amp, effects), with the values of cfg
+// (which may be nil). sw must be the Switcher whose starting chain is p.Build(cfg).
 func NewTuner(cfg *config.Config, p Pipeline, sw *audioprofile.Switcher) (*Tuner, error) {
 	st := panel.State{Kind: panel.KindNone, Intensity: p.Intensity, Level: p.Level, FX: []panel.FX{}}
 	switch {
 	case p.Amp != "":
 		s, ok := cfg.Amp(p.Amp)
 		if !ok {
-			return nil, fmt.Errorf("ampli inconnu %q", p.Amp)
+			return nil, fmt.Errorf("unknown amp %q", p.Amp)
 		}
 		if p.Cabinet {
 			s.Cabinet = true
@@ -50,7 +50,7 @@ func NewTuner(cfg *config.Config, p Pipeline, sw *audioprofile.Switcher) (*Tuner
 	case p.Profile != "":
 		s, ok := cfg.Profile(p.Profile)
 		if !ok {
-			return nil, fmt.Errorf("profil inconnu %q", p.Profile)
+			return nil, fmt.Errorf("unknown profile %q", p.Profile)
 		}
 		st.Kind, st.Name, st.Profile = panel.KindProfile, p.Profile, panel.ProfileFrom(s)
 	}
@@ -64,10 +64,10 @@ func NewTuner(cfg *config.Config, p Pipeline, sw *audioprofile.Switcher) (*Tuner
 	return &Tuner{cfg: cfg, pl: p, sw: sw, state: st}, nil
 }
 
-// SetMeters branche les mesures : in mesure le flux avant la chaîne (enveloppez la source avec in.Wrap), out le flux
-// après (enveloppez le Switcher avec out.Wrap). La page du panneau affiche alors des vumètres, la sonie et le spectre
-// avant et après le traitement, avec la courbe de l'égaliseur en vigueur. À appeler avant de servir le panneau. Les deux
-// doivent avoir été créés avec la fréquence d'échantillonnage et le nombre de canaux de la chaîne.
+// SetMeters plugs in the measurements: in measures the stream before the chain (wrap the source with in.Wrap), out the stream
+// after (wrap the Switcher with out.Wrap). The panel page then shows VU meters, the loudness and the spectrum
+// before and after the processing, with the equalizer curve in force. Call before serving the panel. Both
+// must have been created with the sample rate and number of channels of the chain.
 func (t *Tuner) SetMeters(in, out *audioprofile.Meter) {
 	t.mu.Lock()
 	t.in, t.out = in, out
@@ -85,8 +85,8 @@ func meterSide(s audioprofile.MeterSnapshot) panel.MeterSide {
 		MomentaryLUFS: s.MomentaryLUFS, ShortTermLUFS: s.ShortTermLUFS, Spectrum: s.SpectrumDBFS}
 }
 
-// Meters renvoie les mesures actuelles, avec la courbe de l'égaliseur du profil en vigueur (rien pour un ampli, une
-// chaîne sans profil ou l'original). ok est faux sans SetMeters.
+// Meters returns the current measurements, with the equalizer curve of the profile in force (nothing for an amp, a
+// chain without a profile or the original). ok is false without SetMeters.
 func (t *Tuner) Meters() (panel.MeterFrame, bool) {
 	in, out := t.meters()
 	if in == nil || out == nil {
@@ -101,10 +101,10 @@ func (t *Tuner) Meters() (panel.MeterFrame, bool) {
 	return frame, true
 }
 
-// Schema décrit les curseurs : profils, amplis et effets.
+// Schema describes the sliders: profiles, amps and effects.
 func (t *Tuner) Schema() panel.Schema {
 	s := panel.NewSchema(t.pl.Rate, t.pl.Channels)
-	comp, lim := config.StartCompressor(), config.StartLimiter() // les mêmes valeurs que le fichier de réglages
+	comp, lim := config.StartCompressor(), config.StartLimiter() // the same values as the settings file
 	c := panel.CompFrom(comp)
 	s.Defaults.Compression = &c
 	s.Defaults.Limiter = &panel.Limiter{Ceiling: lim.CeilingDB, Lookahead: lim.LookaheadMs, Release: lim.ReleaseMs}
@@ -117,18 +117,18 @@ func (t *Tuner) Schema() panel.Schema {
 	return s
 }
 
-// State renvoie l'état actuel.
+// State returns the current state.
 func (t *Tuner) State() panel.State {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.state
 }
 
-// resolve vérifie l'état et construit la chaîne qui lui correspond. Il renvoie aussi l'état complété (paramètres
-// d'effet manquants remplis par leur défaut).
+// resolve checks the state and builds the chain that corresponds to it. It also returns the completed state (missing
+// effect parameters filled in with their default).
 func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, error) {
 	if math.IsNaN(s.Intensity) || s.Intensity < 0 || s.Intensity > audioprofile.MaxIntensity {
-		return nil, s, fmt.Errorf("intensity doit être dans [0, %g]", audioprofile.MaxIntensity)
+		return nil, s, fmt.Errorf("intensity must be in [0, %g]", audioprofile.MaxIntensity)
 	}
 	if err := checkLevel(s.Level); err != nil {
 		return nil, s, err
@@ -144,7 +144,7 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 	switch s.Kind {
 	case panel.KindProfile:
 		if s.Profile == nil || strings.TrimSpace(s.Name) == "" {
-			return nil, s, errors.New("un profil demande un nom et ses réglages")
+			return nil, s, errors.New("a profile requires a name and its settings")
 		}
 		var err error
 		if ps, err = s.Profile.Settings(); err != nil {
@@ -156,7 +156,7 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 		pl.Profile = s.Name
 	case panel.KindAmp:
 		if s.Amp == nil || strings.TrimSpace(s.Name) == "" {
-			return nil, s, errors.New("un ampli demande un nom et ses réglages")
+			return nil, s, errors.New("an amp requires a name and its settings")
 		}
 		as = s.Amp.Settings()
 		if err := config.ValidateAmp(as); err != nil {
@@ -165,7 +165,7 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 		pl.Amp = s.Name
 	case panel.KindNone:
 	default:
-		return nil, s, fmt.Errorf("kind %q inconnu (profile, amp ou none)", s.Kind)
+		return nil, s, fmt.Errorf("unknown kind %q (profile, amp or none)", s.Kind)
 	}
 	var effects []fx.Effect
 	canon := s
@@ -173,7 +173,7 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 	for i, f := range s.FX {
 		e, err := fx.New(f.Name, f.Params, nil)
 		if err != nil {
-			return nil, s, fmt.Errorf("fx[%d] : %w", i, err)
+			return nil, s, fmt.Errorf("fx[%d]: %w", i, err)
 		}
 		if err := e.Validate(pl.Rate, pl.Channels); err != nil {
 			return nil, s, err
@@ -189,7 +189,7 @@ func (t *Tuner) resolve(s panel.State) (func(io.Reader) io.Reader, panel.State, 
 	return pl.Assemble(ps, as, effects), canon, nil
 }
 
-// Apply vérifie l'état, change la chaîne et le retient. Une erreur laisse tout en place.
+// Apply checks the state, changes the chain and remembers it. An error leaves everything in place.
 func (t *Tuner) Apply(s panel.State) error {
 	process, canon, err := t.resolve(s)
 	if err != nil {
@@ -202,24 +202,24 @@ func (t *Tuner) Apply(s panel.State) error {
 	return nil
 }
 
-// Preset renvoie les réglages de départ d'un profil ou d'un ampli (valeurs du fichier comprises).
+// Preset returns the starting settings of a profile or an amp (file values included).
 func (t *Tuner) Preset(kind, name string) (*panel.Profile, *panel.Amp, error) {
 	switch kind {
 	case panel.KindProfile:
 		if s, ok := t.cfg.Profile(name); ok {
 			return panel.ProfileFrom(s), nil, nil
 		}
-		return nil, nil, fmt.Errorf("profil inconnu %q", name)
+		return nil, nil, fmt.Errorf("unknown profile %q", name)
 	case panel.KindAmp:
 		if s, ok := t.cfg.Amp(name); ok {
 			return nil, panel.AmpFrom(s), nil
 		}
-		return nil, nil, fmt.Errorf("ampli inconnu %q", name)
+		return nil, nil, fmt.Errorf("unknown amp %q", name)
 	}
-	return nil, nil, fmt.Errorf("kind %q inconnu", kind)
+	return nil, nil, fmt.Errorf("unknown kind %q", kind)
 }
 
-// Export écrit l'état en YAML (profil ou ampli, au format du fichier de réglages) et la ligne de commande équivalente.
+// Export writes the state as YAML (profile or amp, in the settings file format) and the equivalent command line.
 func (t *Tuner) Export() (string, error) {
 	s := t.State()
 	var out strings.Builder
@@ -242,7 +242,7 @@ func (t *Tuner) Export() (string, error) {
 		}
 		out.Write(b)
 	}
-	// ligne de commande équivalente (les effets ne se mettent pas dans le fichier : ils viennent de -fx)
+	// equivalent command line (effects do not go in the file: they come from -fx)
 	args := []string{"audioprofile"}
 	switch s.Kind {
 	case panel.KindProfile:
@@ -274,6 +274,6 @@ func (t *Tuner) Export() (string, error) {
 		}
 		args = append(args, "-fx", e.Name+":"+strings.Join(kv, ","))
 	}
-	fmt.Fprintf(&out, "\n# ligne de commande équivalente :\n# %s\n", strings.Join(args, " "))
+	fmt.Fprintf(&out, "\n# equivalent command line:\n# %s\n", strings.Join(args, " "))
 	return out.String(), nil
 }

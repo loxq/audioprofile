@@ -7,93 +7,93 @@ import (
 )
 
 const (
-	// MeterFloorDB est la valeur renvoyée pour un niveau nul ou inconnu (silence, fenêtre pas encore remplie) : un nombre
-	// fini, pour qu'un instantané s'écrive tel quel en JSON.
+	// MeterFloorDB is the value returned for a zero or unknown level (silence, window not yet filled): a finite
+	// number, so that a snapshot can be written as is in JSON.
 	MeterFloorDB = -120.0
 
-	meterSubMs     = 10  // durée d'un pas de mesure
-	meterPeakSteps = 20  // fenêtre de la crête : 200 ms
-	meterRMSSteps  = 30  // fenêtre du niveau efficace : 300 ms (celle d'un vumètre)
-	meterMomSteps  = 40  // sonie momentanée : 400 ms
-	meterShortStep = 300 // sonie à court terme : 3 s
+	meterSubMs     = 10  // duration of a measurement step
+	meterPeakSteps = 20  // peak window: 200 ms
+	meterRMSSteps  = 30  // RMS level window: 300 ms (that of a VU meter)
+	meterMomSteps  = 40  // momentary loudness: 400 ms
+	meterShortStep = 300 // short-term loudness: 3 s
 	meterFFTSize   = 4096
 	meterBands     = 64
 	meterLowHz     = 20.0
 	meterHighHz    = 20000.0
 )
 
-// Meter mesure un flux PCM (s16le, entrelacé) au fil de l'eau sans le modifier : niveaux de crête et efficace par canal,
-// sonie momentanée et à court terme (EBU R128), spectre en bandes. C'est ce qu'il faut pour afficher un vumètre ou
-// un analyseur, ou surveiller un flux en exploitation (silence, écrêtage, dérive de sonie).
+// Meter measures a PCM stream (s16le, interleaved) on the fly without modifying it: peak and RMS levels per channel,
+// momentary and short-term loudness (EBU R128), spectrum in bands. It is what is needed to display a VU meter or
+// an analyzer, or to monitor a stream in production (silence, clipping, loudness drift).
 //
-// Un Meter se branche comme un io.TeeReader : Wrap renvoie le flux, identique, mesuré au passage ; ou Write reçoit les
-// octets (il est un io.Writer, pour io.MultiWriter ou io.TeeReader). Les octets peuvent arriver par morceaux de
-// n'importe quelle taille. Snapshot, lui, se lit depuis n'importe quel goroutine, sans gêner le flux : il ne consomme
-// rien, plusieurs lecteurs (plusieurs pages ouvertes) voient les mêmes valeurs.
+// A Meter plugs in like an io.TeeReader: Wrap returns the stream, identical, measured on the way; or Write receives the
+// bytes (it is an io.Writer, for io.MultiWriter or io.TeeReader). Bytes can arrive in pieces of
+// any size. Snapshot can be read from any goroutine, without disturbing the stream: it consumes
+// nothing, and several readers (several open pages) see the same values.
 //
-// Un Meter pour le flux avant le traitement et un autre pour le flux après permettent de voir ce que fait la chaîne.
+// One Meter for the stream before processing and another for the stream after show what the chain does.
 type Meter struct {
 	rate, channels int
 	valid          bool
-	subFrames      int // trames par pas de mesure
+	subFrames      int // frames per measurement step
 
 	mu      sync.Mutex
-	pending []byte // octets d'une trame incomplète
-	frames  int64  // trames mesurées depuis le début
-	clips   int64  // échantillons à la pleine échelle
+	pending []byte // bytes of an incomplete frame
+	frames  int64  // frames measured since the start
+	clips   int64  // samples at full scale
 	shelf   [][2]biquad
-	// pas en cours
+	// current step
 	curN     int
 	curSumSq []float64
 	curPeak  []float64
 	curKW    float64
-	// anneau des pas terminés
-	ringSumSq []float64 // [pas*channels + canal]
+	// ring of finished steps
+	ringSumSq []float64 // [step*channels + channel]
 	ringPeak  []float64
-	ringKW    []float64 // énergie pondérée K du pas, sommée sur les canaux, par trame
-	ringHead  int       // prochain pas à écrire
-	ringCount int       // pas écrits, au plus meterShortStep
-	// spectre : les dernières meterFFTSize trames, mélangées en mono
+	ringKW    []float64 // K-weighted energy of the step, summed over the channels, per frame
+	ringHead  int       // next step to write
+	ringCount int       // steps written, at most meterShortStep
+	// spectrum: the last meterFFTSize frames, mixed to mono
 	mono     []float32
 	monoHead int
 	spectrum spectrumAnalyzer
 }
 
-// spectrumAnalyzer garde de quoi calculer le spectre : fenêtre, transformée, bandes, et le dernier résultat.
+// spectrumAnalyzer keeps what is needed to compute the spectrum: window, transform, bands, and the last result.
 type spectrumAnalyzer struct {
-	mu       sync.Mutex // protège les tampons de travail et le cache
+	mu       sync.Mutex // protects the work buffers and the cache
 	fft      *fft
 	window   []float64
 	re, im   []float64
-	loBin    []int // première et dernière case de chaque bande
+	loBin    []int // first and last bin of each band
 	hiBin    []int
 	freqs    []float64
-	cacheKey int64 // nombre de trames du dernier calcul (−1 : aucun)
+	cacheKey int64 // number of frames of the last computation (−1: none)
 	cache    []float64
 }
 
-// MeterSnapshot est l'état d'un Meter à un instant. Les niveaux sont en dBFS (0 = pleine échelle d'un sinus), sonie en
-// LUFS ; MeterFloorDB signifie silence ou valeur pas encore connue.
+// MeterSnapshot is the state of a Meter at a given moment. Levels are in dBFS (0 = full scale of a sine), loudness in
+// LUFS; MeterFloorDB means silence or a value not yet known.
 type MeterSnapshot struct {
-	Frames int64 // trames mesurées depuis le début
+	Frames int64 // frames measured since the start
 
-	PeakDBFS  []float64 // par canal : crête d'échantillon sur les 200 dernières ms
-	RMSDBFS   []float64 // par canal : niveau efficace sur les 300 dernières ms
-	ClipCount int64     // échantillons à la pleine échelle depuis le début (cumul : comparez deux instantanés)
+	PeakDBFS  []float64 // per channel: sample peak over the last 200 ms
+	RMSDBFS   []float64 // per channel: RMS level over the last 300 ms
+	ClipCount int64     // samples at full scale since the start (cumulative: compare two snapshots)
 
-	MomentaryLUFS  float64 // sonie sur 400 ms
-	MomentaryValid bool    // au moins 400 ms mesurées
-	ShortTermLUFS  float64 // sonie sur 3 s
-	ShortTermValid bool    // au moins 3 s mesurées
+	MomentaryLUFS  float64 // loudness over 400 ms
+	MomentaryValid bool    // at least 400 ms measured
+	ShortTermLUFS  float64 // loudness over 3 s
+	ShortTermValid bool    // at least 3 s measured
 
-	// SpectrumDBFS : niveau de chaque bande de SpectrumFreqs, sur les 4096 dernières trames (fenêtre de Hann). Dans une
-	// bande, c'est la plus forte case de la transformée : un sinus d'amplitude A y lit 20·log10(A) à 1,4 dB près, un bruit y
-	// lit à plat.
+	// SpectrumDBFS: level of each band of SpectrumFreqs, over the last 4096 frames (Hann window). In a
+	// band, it is the strongest bin of the transform: a sine of amplitude A reads 20·log10(A) there to within 1.4 dB, noise reads
+	// flat.
 	SpectrumDBFS []float64
 }
 
-// NewMeter renvoie un mesureur pour un flux de sampleRate Hz et channels canaux. Avec des paramètres invalides, il ignore
-// ce qu'on lui envoie et ne renvoie que des valeurs de silence.
+// NewMeter returns a meter for a stream of sampleRate Hz and channels channels. With invalid parameters, it ignores
+// what is sent to it and only returns silence values.
 func NewMeter(sampleRate, channels int) *Meter {
 	m := &Meter{rate: sampleRate, channels: channels}
 	m.spectrum.cacheKey = -1
@@ -102,7 +102,7 @@ func NewMeter(sampleRate, channels int) *Meter {
 		return m
 	}
 	m.valid = true
-	m.subFrames = int(math.Round(float64(meterSubMs) / 1000 * float64(sampleRate))) // attention : meterSubMs / 1000 seul serait une division entière
+	m.subFrames = int(math.Round(float64(meterSubMs) / 1000 * float64(sampleRate))) // careful: meterSubMs / 1000 alone would be an integer division
 	if m.subFrames < 1 {
 		m.subFrames = 1
 	}
@@ -126,12 +126,12 @@ func (m *Meter) initSpectrum() {
 	sp.fft = newFFT(meterFFTSize)
 	sp.window = make([]float64, meterFFTSize)
 	for i := range sp.window {
-		sp.window[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(meterFFTSize)) // Hann périodique
+		sp.window[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(meterFFTSize)) // periodic Hann
 	}
 	sp.re, sp.im = make([]float64, meterFFTSize), make([]float64, meterFFTSize)
 	hi := math.Min(meterHighHz, float64(m.rate)/2*0.95)
 	lo := meterLowHz
-	if hi <= lo*2 { // fréquence d'échantillonnage minuscule : une seule bande plate
+	if hi <= lo*2 { // tiny sample rate: a single flat band
 		hi = lo * 2
 	}
 	binHz := float64(m.rate) / meterFFTSize
@@ -141,7 +141,7 @@ func (m *Meter) initSpectrum() {
 		fLo, fHi := lo*math.Pow(ratio, float64(b)), lo*math.Pow(ratio, float64(b+1))
 		center := math.Sqrt(fLo * fHi)
 		first, last := int(math.Ceil(fLo/binHz)), int(math.Floor(fHi/binHz))
-		if last < first { // bande plus étroite qu'une case : la case la plus proche du centre
+		if last < first { // band narrower than a bin: the bin closest to the center
 			first = int(math.Round(center / binHz))
 			last = first
 		}
@@ -151,11 +151,11 @@ func (m *Meter) initSpectrum() {
 	}
 }
 
-// SpectrumFreqs renvoie la fréquence centrale (Hz) de chaque bande de SpectrumDBFS : 64 bandes réparties en échelle
-// logarithmique de 20 Hz à 20 kHz (ou un peu sous Nyquist). La liste est la même pour toute la vie du Meter.
+// SpectrumFreqs returns the center frequency (Hz) of each band of SpectrumDBFS: 64 bands spread on a
+// logarithmic scale from 20 Hz to 20 kHz (or a little below Nyquist). The list is the same for the whole life of the Meter.
 func (m *Meter) SpectrumFreqs() []float64 { return append([]float64{}, m.spectrum.freqs...) }
 
-// Write mesure p. Il renvoie toujours len(p), nil : un Meter n'interrompt jamais un flux.
+// Write measures p. It always returns len(p), nil: a Meter never interrupts a stream.
 func (m *Meter) Write(p []byte) (int, error) {
 	n := len(p)
 	if !m.valid || n == 0 {
@@ -183,7 +183,7 @@ func (m *Meter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Wrap renvoie src à l'identique, en mesurant ce qui passe.
+// Wrap returns src unchanged, measuring what passes.
 func (m *Meter) Wrap(src io.Reader) io.Reader { return &meterReader{src: src, m: m} }
 
 type meterReader struct {
@@ -199,7 +199,7 @@ func (r *meterReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// frame mesure une trame complète (m.mu tenu).
+// frame measures a complete frame (m.mu held).
 func (m *Meter) frame(b []byte) {
 	var mono float64
 	for ch := 0; ch < m.channels; ch++ {
@@ -227,7 +227,7 @@ func (m *Meter) frame(b []byte) {
 	}
 }
 
-// endStep range le pas qui vient de finir dans l'anneau.
+// endStep stores the step that has just finished in the ring.
 func (m *Meter) endStep() {
 	base := m.ringHead * m.channels
 	copy(m.ringSumSq[base:base+m.channels], m.curSumSq)
@@ -246,13 +246,13 @@ func (m *Meter) endStep() {
 }
 
 func toDB(power float64) float64 {
-	if !(power > 1e-12) { // inclut NaN et zéro
+	if !(power > 1e-12) { // includes NaN and zero
 		return MeterFloorDB
 	}
 	return math.Max(MeterFloorDB, 10*math.Log10(power))
 }
 
-// lastSteps renvoie les indices des n derniers pas écrits, du plus récent au plus ancien (au plus ringCount).
+// lastSteps returns the indices of the last n steps written, from most recent to oldest (at most ringCount).
 func (m *Meter) lastSteps(n int) []int {
 	n = min(n, m.ringCount)
 	idx := make([]int, n)
@@ -262,7 +262,7 @@ func (m *Meter) lastSteps(n int) []int {
 	return idx
 }
 
-// Snapshot renvoie l'état de la mesure. Il ne consomme rien et peut être appelé depuis n'importe quel goroutine.
+// Snapshot returns the state of the measurement. It consumes nothing and can be called from any goroutine.
 func (m *Meter) Snapshot() MeterSnapshot {
 	if !m.valid {
 		return MeterSnapshot{PeakDBFS: []float64{}, RMSDBFS: []float64{}, SpectrumDBFS: []float64{}, MomentaryLUFS: MeterFloorDB, ShortTermLUFS: MeterFloorDB}
@@ -276,7 +276,7 @@ func (m *Meter) Snapshot() MeterSnapshot {
 		for _, i := range peakIdx {
 			peak = math.Max(peak, m.ringPeak[i*m.channels+ch])
 		}
-		peak = math.Max(peak, m.curPeak[ch]) // le pas en cours compte aussi : une crête ne doit pas attendre 10 ms
+		peak = math.Max(peak, m.curPeak[ch]) // the current step counts too: a peak must not wait 10 ms
 		for _, i := range rmsIdx {
 			sum += m.ringSumSq[i*m.channels+ch]
 		}
@@ -291,9 +291,9 @@ func (m *Meter) Snapshot() MeterSnapshot {
 	snap.ShortTermLUFS, snap.ShortTermValid = m.loudness(meterShortStep)
 	frames := m.frames
 	var ring []float32
-	if frames > 0 { // avant que l'anneau soit plein, ses cases vides sont des zéros, les plus anciens
+	if frames > 0 { // before the ring is full, its empty bins are zeros, the oldest ones
 		ring = make([]float32, len(m.mono))
-		copy(ring, m.mono[m.monoHead:]) // les plus anciennes d'abord
+		copy(ring, m.mono[m.monoHead:]) // oldest first
 		copy(ring[len(m.mono)-m.monoHead:], m.mono[:m.monoHead])
 	}
 	m.mu.Unlock()
@@ -309,7 +309,7 @@ func peakDB(v float64) float64 {
 	return math.Max(MeterFloorDB, 20*math.Log10(v/32768))
 }
 
-// loudness donne la sonie sur les steps derniers pas ; valid est faux tant que la fenêtre n'est pas pleine.
+// loudness gives the loudness over the last steps steps; valid is false until the window is full.
 func (m *Meter) loudness(steps int) (lufsValue float64, valid bool) {
 	idx := m.lastSteps(steps)
 	if len(idx) == 0 {
@@ -326,8 +326,8 @@ func (m *Meter) loudness(steps int) (lufsValue float64, valid bool) {
 	return math.Max(MeterFloorDB, lufs(e)), len(idx) == steps
 }
 
-// spectrumOf calcule le spectre des dernières trames (ring : plus ancienne d'abord, ou nil s'il n'y en a pas). Le résultat
-// est gardé tant qu'aucune trame n'arrive : plusieurs lecteurs d'un même instant ne refont pas le calcul.
+// spectrumOf computes the spectrum of the last frames (ring: oldest first, or nil if there are none). The result
+// is kept as long as no frame arrives: several readers at the same moment do not redo the computation.
 func (m *Meter) spectrumOf(frames int64, ring []float32) []float64 {
 	sp := &m.spectrum
 	sp.mu.Lock()
@@ -344,7 +344,7 @@ func (m *Meter) spectrumOf(frames int64, ring []float32) []float64 {
 			sp.re[i], sp.im[i] = float64(ring[i])*sp.window[i], 0
 		}
 		sp.fft.transform(sp.re, sp.im)
-		// un sinus d'amplitude A donne |X| = A·N/4 avec une fenêtre de Hann (gain cohérent 1/2) : A = 4|X|/N
+		// a sine of amplitude A gives |X| = A·N/4 with a Hann window (coherent gain 1/2): A = 4|X|/N
 		scale := 4.0 / meterFFTSize
 		for b := range out {
 			peak := 0.0

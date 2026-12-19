@@ -1,9 +1,9 @@
-// Package config lit et écrit le fichier de réglages YAML : réglages des profils, des préréglages d'ampli et
-// valeurs par défaut des effets. Tout ce que le fichier ne précise pas garde sa valeur codée en dur dans la
-// bibliothèque, donc un fichier absent ou vide ne change rien. Voir audioprofile.example.yaml pour le format.
+// Package config reads and writes the YAML settings file: settings of the profiles, of the amp presets and
+// default values of the effects. Everything the file does not specify keeps its value hard-coded in the
+// library, so a missing or empty file changes nothing. See audioprofile.example.yaml for the format.
 //
-// Un *Config est en lecture seule une fois construit. nil est la configuration vide : toutes les méthodes y
-// répondent avec les valeurs par défaut.
+// A *Config is read-only once built. nil is the empty configuration: all methods
+// answer with the default values.
 package config
 
 import (
@@ -22,10 +22,10 @@ import (
 	"github.com/loxq/audioprofile/fx"
 )
 
-// ---------------------------------------------------------------- schéma YAML
+// ---------------------------------------------------------------- YAML schema
 
-// configFile est le contenu du fichier. Les clés inconnues sont refusées (une faute de frappe ne doit
-// pas être ignorée en silence). Les champs sont des pointeurs : nil = non précisé = valeur par défaut.
+// configFile is the content of the file. Unknown keys are refused (a typo must not
+// be silently ignored). The fields are pointers: nil = not specified = default value.
 type configFile struct {
 	Profiles map[string]*profileConfig `yaml:"profiles,omitempty"`
 	Amps     map[string]*ampConfig     `yaml:"amps,omitempty"`
@@ -33,14 +33,14 @@ type configFile struct {
 }
 
 type profileConfig struct {
-	Base        string            `yaml:"base,omitempty"` // profil prédéfini de départ ; par défaut, le profil de même nom
+	Base        string            `yaml:"base,omitempty"` // predefined starting profile; by default, the profile of the same name
 	Bands       *[]bandConfig     `yaml:"bands,omitempty"`
 	Compression *compressorConfig `yaml:"compression,omitempty"`
 	Saturation  *saturationConfig `yaml:"saturation,omitempty"`
 	Multiband   *multibandConfig  `yaml:"multiband,omitempty"`
 	Width       *float64          `yaml:"width,omitempty"`
 	Limiter     *limiterConfig    `yaml:"limiter,omitempty"`
-	LevelOffset *float64          `yaml:"level_offset,omitempty"` // LU ajoutés par le profil, compensés avec un niveau de source
+	LevelOffset *float64          `yaml:"level_offset,omitempty"` // LU added by the profile, compensated with a source level
 }
 
 type bandConfig struct {
@@ -52,7 +52,7 @@ type bandConfig struct {
 }
 
 type compressorConfig struct {
-	Enabled   *bool    `yaml:"enabled,omitempty"` // false : supprime l'étage
+	Enabled   *bool    `yaml:"enabled,omitempty"` // false: removes the stage
 	Threshold *float64 `yaml:"threshold,omitempty"`
 	Ratio     *float64 `yaml:"ratio,omitempty"`
 	Attack    *float64 `yaml:"attack,omitempty"`
@@ -72,7 +72,7 @@ type saturationConfig struct {
 type multibandConfig struct {
 	Enabled    *bool               `yaml:"enabled,omitempty"`
 	Crossovers *[]float64          `yaml:"crossovers,omitempty"`
-	Bands      *[]compressorConfig `yaml:"bands,omitempty"` // fusionnées bande par bande avec celles de départ
+	Bands      *[]compressorConfig `yaml:"bands,omitempty"` // merged band by band with those of the starting point
 }
 
 type limiterConfig struct {
@@ -83,7 +83,7 @@ type limiterConfig struct {
 }
 
 type ampConfig struct {
-	Base    string   `yaml:"base,omitempty"` // préréglage prédéfini de départ ; par défaut, celui de même nom
+	Base    string   `yaml:"base,omitempty"` // predefined starting preset; by default, the one of the same name
 	Drive   *float64 `yaml:"drive,omitempty"`
 	Stages  *int     `yaml:"stages,omitempty"`
 	Bias    *float64 `yaml:"bias,omitempty"`
@@ -94,7 +94,7 @@ type ampConfig struct {
 	Output  *float64 `yaml:"output,omitempty"`
 }
 
-// bandTypeList liste les types de bande, triés, pour les messages d'erreur.
+// bandTypeList lists the band types, sorted, for error messages.
 func bandTypeList() string {
 	var names []string
 	for _, t := range audioprofile.BandTypes() {
@@ -104,18 +104,18 @@ func bandTypeList() string {
 	return strings.Join(names, ", ")
 }
 
-// ---------------------------------------------------------------- configuration résolue
+// ---------------------------------------------------------------- resolved configuration
 
-// Config est la configuration résolue : chaque profil et chaque ampli du fichier est complet (fusionné avec
-// sa base prédéfinie). Le zéro (ou nil) est la configuration vide : tout reste aux valeurs par défaut.
+// Config is the resolved configuration: each profile and each amp of the file is complete (merged with
+// its predefined base). The zero value (or nil) is the empty configuration: everything stays at the default values.
 type Config struct {
 	profiles   map[string]audioprofile.ProfileSettings
 	amps       map[string]audioprofile.TubeAmpSettings
 	fxDefaults map[string]map[string]float64
 }
 
-// FXDefaults renvoie les valeurs par défaut des effets du fichier, par nom d'effet puis de paramètre (nil si le
-// fichier n'en précise aucune). C'est ce qu'attendent fx.Parse et fx.New. La table est partagée : ne la modifiez pas.
+// FXDefaults returns the default values of the effects from the file, by effect name then parameter name (nil if the
+// file specifies none). This is what fx.Parse and fx.New expect. The table is shared: do not modify it.
 func (c *Config) FXDefaults() map[string]map[string]float64 {
 	if c == nil {
 		return nil
@@ -123,28 +123,28 @@ func (c *Config) FXDefaults() map[string]map[string]float64 {
 	return c.fxDefaults
 }
 
-// Load lit le fichier YAML (path vide : configuration vide).
+// Load reads the YAML file (empty path: empty configuration).
 func Load(path string) (*Config, error) {
 	if path == "" {
 		return &Config{}, nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("config : %w", err)
+		return nil, fmt.Errorf("config: %w", err)
 	}
 	c, err := Parse(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("config %s : %w", path, err)
+		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
 	return c, nil
 }
 
-// Parse lit une configuration YAML. Les clés inconnues sont refusées.
+// Parse reads a YAML configuration. Unknown keys are refused.
 func Parse(r io.Reader) (*Config, error) {
 	var f configFile
 	dec := yaml.NewDecoder(r)
 	dec.KnownFields(true)
-	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) { // io.EOF : fichier vide
+	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) { // io.EOF: empty file
 		return nil, err
 	}
 	c := &Config{}
@@ -155,7 +155,7 @@ func Parse(r io.Reader) (*Config, error) {
 		}
 		s, err := pc.resolve(strings.ToLower(name))
 		if err != nil {
-			return nil, fmt.Errorf("profil %q : %w", name, err)
+			return nil, fmt.Errorf("profile %q: %w", name, err)
 		}
 		if c.profiles == nil {
 			c.profiles = map[string]audioprofile.ProfileSettings{}
@@ -169,7 +169,7 @@ func Parse(r io.Reader) (*Config, error) {
 		}
 		s, err := ac.resolve(strings.ToLower(name))
 		if err != nil {
-			return nil, fmt.Errorf("ampli %q : %w", name, err)
+			return nil, fmt.Errorf("amp %q: %w", name, err)
 		}
 		if c.amps == nil {
 			c.amps = map[string]audioprofile.TubeAmpSettings{}
@@ -179,7 +179,7 @@ func Parse(r io.Reader) (*Config, error) {
 	for _, name := range sortedKeys(f.FX) {
 		d, err := fxDefaultsFor(strings.ToLower(name), f.FX[name])
 		if err != nil {
-			return nil, fmt.Errorf("fx %q : %w", name, err)
+			return nil, fmt.Errorf("fx %q: %w", name, err)
 		}
 		if c.fxDefaults == nil {
 			c.fxDefaults = map[string]map[string]float64{}
@@ -198,7 +198,7 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// Profile renvoie les réglages du profil : ceux du fichier s'il y est, sinon le profil prédéfini.
+// Profile returns the settings of the profile: those of the file if it is there, otherwise the predefined profile.
 func (c *Config) Profile(name string) (audioprofile.ProfileSettings, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	if c != nil {
@@ -212,7 +212,7 @@ func (c *Config) Profile(name string) (audioprofile.ProfileSettings, bool) {
 	return audioprofile.ProfileSettings{}, false
 }
 
-// Amp renvoie les réglages du préréglage d'ampli (à intensité 1, baffle compris).
+// Amp returns the settings of the amp preset (at intensity 1, cabinet included).
 func (c *Config) Amp(name string) (audioprofile.TubeAmpSettings, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	if c != nil {
@@ -226,7 +226,7 @@ func (c *Config) Amp(name string) (audioprofile.TubeAmpSettings, bool) {
 	return audioprofile.TubeAmpSettings{}, false
 }
 
-// ProfileNames liste les profils prédéfinis, puis ceux que seul le fichier définit.
+// ProfileNames lists the predefined profiles, then those that only the file defines.
 func (c *Config) ProfileNames() []string {
 	var names []string
 	for _, p := range audioprofile.Profiles() {
@@ -242,7 +242,7 @@ func (c *Config) ProfileNames() []string {
 	return names
 }
 
-// AmpNames liste les préréglages d'ampli prédéfinis, puis ceux que seul le fichier définit.
+// AmpNames lists the predefined amp presets, then those that only the file defines.
 func (c *Config) AmpNames() []string {
 	var names []string
 	for _, p := range audioprofile.TubeAmpPresets() {
@@ -258,25 +258,25 @@ func (c *Config) AmpNames() []string {
 	return names
 }
 
-// Validate vérifie les profils et amplis du fichier pour une fréquence d'échantillonnage donnée.
+// Validate checks the profiles and amps of the file for a given sample rate.
 func (c *Config) Validate(rate int) error {
 	if c == nil {
 		return nil
 	}
 	for _, n := range sortedKeys(c.profiles) {
 		if err := ValidateProfile(c.profiles[n], rate); err != nil {
-			return fmt.Errorf("config : profil %q : %w", n, err)
+			return fmt.Errorf("config: profile %q: %w", n, err)
 		}
 	}
 	for _, n := range sortedKeys(c.amps) {
 		if err := ValidateAmp(c.amps[n]); err != nil {
-			return fmt.Errorf("config : ampli %q : %w", n, err)
+			return fmt.Errorf("config: amp %q: %w", n, err)
 		}
 	}
 	return nil
 }
 
-// ---------------------------------------------------------------- fusion avec les valeurs par défaut
+// ---------------------------------------------------------------- merging with the default values
 
 func (pc *profileConfig) resolve(name string) (audioprofile.ProfileSettings, error) {
 	var s audioprofile.ProfileSettings
@@ -287,14 +287,14 @@ func (pc *profileConfig) resolve(name string) (audioprofile.ProfileSettings, err
 	if p, ok := audioprofile.ParseProfile(base); ok {
 		s = p.Settings()
 	} else if pc.Base != "" {
-		return s, fmt.Errorf("base %q inconnue (profils prédéfinis : %s)", pc.Base, strings.Join((*Config)(nil).ProfileNames(), ", "))
-	} // sinon : un profil nouveau part de rien
+		return s, fmt.Errorf("unknown base %q (predefined profiles: %s)", pc.Base, strings.Join((*Config)(nil).ProfileNames(), ", "))
+	} // otherwise: a new profile starts from nothing
 	if pc.Bands != nil {
 		s.Bands = nil
 		for i, b := range *pc.Bands {
 			t, ok := audioprofile.ParseBandType(b.Type)
 			if !ok {
-				return s, fmt.Errorf("bands[%d] : type %q inconnu (types : %s)", i, b.Type, bandTypeList())
+				return s, fmt.Errorf("bands[%d]: unknown type %q (types: %s)", i, b.Type, bandTypeList())
 			}
 			s.Bands = append(s.Bands, audioprofile.Band{Type: t, FreqHz: b.Freq, GainDB: b.Gain, Q: b.Q, Order: b.Order})
 		}
@@ -315,7 +315,7 @@ func (pc *profileConfig) resolve(name string) (audioprofile.ProfileSettings, err
 	if mc := pc.Multiband; mc != nil {
 		var err error
 		if s.Multiband, err = mc.applyTo(s.Multiband); err != nil {
-			return s, fmt.Errorf("multiband : %w", err)
+			return s, fmt.Errorf("multiband: %w", err)
 		}
 	}
 	set(&s.Width, pc.Width)
@@ -337,16 +337,16 @@ func (pc *profileConfig) resolve(name string) (audioprofile.ProfileSettings, err
 	return s, nil
 }
 
-// compressorStart est le point de départ d'un compresseur que le profil de base n'a pas.
+// compressorStart is the starting point of a compressor that the base profile does not have.
 var compressorStart = audioprofile.CompressorSettings{ThresholdDB: -20, Ratio: 2, AttackMs: 10, ReleaseMs: 100, KneeDB: 6}
 
-// StartCompressor renvoie les valeurs d'un compresseur que le fichier active pour un profil qui n'en a pas.
+// StartCompressor returns the values of a compressor that the file enables for a profile that has none.
 func StartCompressor() audioprofile.CompressorSettings { return compressorStart }
 
-// limiterStart est le point de départ d'un limiteur que le profil de base n'a pas.
+// limiterStart is the starting point of a limiter that the base profile does not have.
 var limiterStart = audioprofile.LimiterSettings{CeilingDB: -1, LookaheadMs: 5, ReleaseMs: 100}
 
-// StartLimiter renvoie les valeurs d'un limiteur que le fichier active pour un profil qui n'en a pas.
+// StartLimiter returns the values of a limiter that the file enables for a profile that has none.
 func StartLimiter() audioprofile.LimiterSettings { return limiterStart }
 
 func (cc compressorConfig) merge(c audioprofile.CompressorSettings) audioprofile.CompressorSettings {
@@ -359,7 +359,7 @@ func (cc compressorConfig) merge(c audioprofile.CompressorSettings) audioprofile
 	return c
 }
 
-// applyTo fusionne avec le compresseur de base (nil : aucun) ; enabled: false le supprime.
+// applyTo merges with the base compressor (nil: none); enabled: false removes it.
 func (cc *compressorConfig) applyTo(base *audioprofile.CompressorSettings) *audioprofile.CompressorSettings {
 	if cc == nil {
 		return base
@@ -388,9 +388,9 @@ func (mc *multibandConfig) applyTo(base *audioprofile.MultibandSettings) (*audio
 	}
 	if mc.Bands != nil {
 		given := *mc.Bands
-		// Les bandes qu'on ne nomme pas gardent leur valeur de départ : on complète la liste avec celles du profil de
-		// base, de même rang, jusqu'au nombre de bandes que demandent les séparations. Une bande de plus que le
-		// profil n'en a n'a rien à garder : si elle manque, la validation signale le nombre de bandes attendu.
+		// Bands that are not named keep their starting value: the list is completed with those of the base profile,
+		// of the same rank, up to the number of bands the crossovers require. A band beyond what the
+		// profile has has nothing to keep: if it is missing, the validation reports the expected number of bands.
 		count := len(given)
 		if want := len(m.Crossovers) + 1; base != nil && count < want {
 			count = min(want, max(count, len(base.Bands)))
@@ -404,7 +404,7 @@ func (mc *multibandConfig) applyTo(base *audioprofile.MultibandSettings) (*audio
 			bands[i] = start
 			if i < len(given) {
 				if given[i].Enabled != nil {
-					return nil, fmt.Errorf("bands[%d] : enabled n'a pas de sens pour une bande (utilisez ratio: 1 et makeup: 0)", i)
+					return nil, fmt.Errorf("bands[%d]: enabled is meaningless for a band (use ratio: 1 and makeup: 0)", i)
 				}
 				bands[i] = given[i].merge(start)
 			}
@@ -423,7 +423,7 @@ func (ac *ampConfig) resolve(name string) (audioprofile.TubeAmpSettings, error) 
 	if p, ok := audioprofile.ParseTubeAmpPreset(base); ok {
 		s = p.Settings()
 	} else if ac.Base != "" {
-		return s, fmt.Errorf("base %q inconnue (préréglages prédéfinis : %s)", ac.Base, strings.Join((*Config)(nil).AmpNames(), ", "))
+		return s, fmt.Errorf("unknown base %q (predefined presets: %s)", ac.Base, strings.Join((*Config)(nil).AmpNames(), ", "))
 	}
 	set(&s.DriveDB, ac.Drive)
 	if ac.Stages != nil {
@@ -446,12 +446,12 @@ func set(dst *float64, v *float64) {
 	}
 }
 
-// fxDefaultsFor vérifie les valeurs par défaut d'un effet : l'effet et chaque clé doivent exister,
-// une valeur est un nombre ou un booléen (true = 1, false = 0).
+// fxDefaultsFor checks the default values of an effect: the effect and each key must exist,
+// a value is a number or a boolean (true = 1, false = 0).
 func fxDefaultsFor(name string, raw map[string]any) (map[string]float64, error) {
 	def := fx.Lookup(name)
 	if def == nil {
-		return nil, fmt.Errorf("effet inconnu (effets : %s)", strings.Join(fx.Names(), ", "))
+		return nil, fmt.Errorf("unknown effect (effects: %s)", strings.Join(fx.Names(), ", "))
 	}
 	known := map[string]bool{}
 	var keys []string
@@ -463,7 +463,7 @@ func fxDefaultsFor(name string, raw map[string]any) (map[string]float64, error) 
 	for _, k := range sortedKeys(raw) {
 		key := strings.ToLower(k)
 		if !known[key] {
-			return nil, fmt.Errorf("paramètre inconnu %q (paramètres : %s)", k, strings.Join(keys, ", "))
+			return nil, fmt.Errorf("unknown parameter %q (parameters: %s)", k, strings.Join(keys, ", "))
 		}
 		switch v := raw[k].(type) {
 		case int:
@@ -473,10 +473,10 @@ func fxDefaultsFor(name string, raw map[string]any) (map[string]float64, error) 
 		case bool:
 			out[key] = map[bool]float64{false: 0, true: 1}[v]
 		default:
-			return nil, fmt.Errorf("%s : %v n'est pas un nombre", k, raw[k])
+			return nil, fmt.Errorf("%s: %v is not a number", k, raw[k])
 		}
 		if f := out[key]; math.IsNaN(f) || math.IsInf(f, 0) {
-			return nil, fmt.Errorf("%s : %v n'est pas un nombre fini", k, raw[k])
+			return nil, fmt.Errorf("%s: %v is not a finite number", k, raw[k])
 		}
 	}
 	return out, nil
@@ -495,98 +495,98 @@ func finite(vals ...float64) bool {
 
 func checkCompressor(c audioprofile.CompressorSettings) error {
 	if !finite(c.ThresholdDB, c.Ratio, c.AttackMs, c.ReleaseMs, c.KneeDB, c.MakeupDB) {
-		return errors.New("valeur non finie")
+		return errors.New("non-finite value")
 	}
 	if c.ThresholdDB < -80 || c.ThresholdDB > 0 {
-		return fmt.Errorf("threshold doit être dans [-80, 0] dBFS (reçu %g)", c.ThresholdDB)
+		return fmt.Errorf("threshold must be in [-80, 0] dBFS (got %g)", c.ThresholdDB)
 	}
 	if c.Ratio < 0 || c.Ratio > 100 {
-		return fmt.Errorf("ratio doit être dans [0, 100] (reçu %g ; <= 1 : pas de compression)", c.Ratio)
+		return fmt.Errorf("ratio must be in [0, 100] (got %g; <= 1: no compression)", c.Ratio)
 	}
 	if c.AttackMs < 0 || c.ReleaseMs < 0 || c.KneeDB < 0 {
-		return errors.New("attack, release et knee doivent être >= 0")
+		return errors.New("attack, release and knee must be >= 0")
 	}
 	return nil
 }
 
-// ValidateProfile vérifie des réglages de profil pour une fréquence d'échantillonnage : valeurs finies et
-// dans leurs bornes, fréquences sous Nyquist, multibande cohérente.
+// ValidateProfile checks profile settings for a sample rate: finite values and
+// within their bounds, frequencies below Nyquist, consistent multiband.
 func ValidateProfile(s audioprofile.ProfileSettings, rate int) error {
 	nyq := float64(rate) / 2
 	for i, b := range s.Bands {
 		if !finite(b.FreqHz, b.GainDB, b.Q) {
-			return fmt.Errorf("bands[%d] : valeur non finie", i)
+			return fmt.Errorf("bands[%d]: non-finite value", i)
 		}
 		if math.Abs(b.GainDB) > 24 {
-			return fmt.Errorf("bands[%d] : gain doit être dans [-24, 24] dB (reçu %g)", i, b.GainDB)
+			return fmt.Errorf("bands[%d]: gain must be in [-24, 24] dB (got %g)", i, b.GainDB)
 		}
 		if b.Type != audioprofile.Gain && (b.FreqHz <= 0 || b.FreqHz >= nyq) {
-			return fmt.Errorf("bands[%d] (%s) : freq doit être dans ]0, %g[ Hz (reçu %g)", i, b.Type.String(), nyq, b.FreqHz)
+			return fmt.Errorf("bands[%d] (%s): freq must be in ]0, %g[ Hz (got %g)", i, b.Type.String(), nyq, b.FreqHz)
 		}
 		if b.Q < 0 || b.Order < 0 || b.Order > 8 {
-			return fmt.Errorf("bands[%d] : q doit être >= 0 et order dans [0, 8]", i)
+			return fmt.Errorf("bands[%d]: q must be >= 0 and order in [0, 8]", i)
 		}
 	}
 	if s.Compression != nil {
 		if err := checkCompressor(*s.Compression); err != nil {
-			return fmt.Errorf("compression : %w", err)
+			return fmt.Errorf("compression: %w", err)
 		}
 	}
 	sat := s.Saturation
 	if !finite(sat.DriveDB, sat.Bias, sat.OutputDB) {
-		return errors.New("saturation : valeur non finie")
+		return errors.New("saturation: non-finite value")
 	}
 	switch {
 	case sat.DriveDB < 0:
-		return fmt.Errorf("saturation : drive doit être >= 0 (reçu %g)", sat.DriveDB)
+		return fmt.Errorf("saturation: drive must be >= 0 (got %g)", sat.DriveDB)
 	case sat.Bias < 0 || sat.Bias > 1:
-		return fmt.Errorf("saturation : bias doit être dans [0, 1] (reçu %g)", sat.Bias)
+		return fmt.Errorf("saturation: bias must be in [0, 1] (got %g)", sat.Bias)
 	case sat.Stages < 0 || sat.Stages > 4:
-		return fmt.Errorf("saturation : stages doit être dans [0, 4] (reçu %d)", sat.Stages)
+		return fmt.Errorf("saturation: stages must be in [0, 4] (got %d)", sat.Stages)
 	}
 	if m := s.Multiband; m != nil {
 		if len(m.Bands) != len(m.Crossovers)+1 {
-			return fmt.Errorf("multiband : %d séparations demandent %d bandes (reçu %d)", len(m.Crossovers), len(m.Crossovers)+1, len(m.Bands))
+			return fmt.Errorf("multiband: %d crossovers require %d bands (got %d)", len(m.Crossovers), len(m.Crossovers)+1, len(m.Bands))
 		}
 		prev := 0.0
 		for _, f := range m.Crossovers {
 			if !finite(f) || f <= prev || f >= nyq {
-				return fmt.Errorf("multiband : crossovers doivent croître strictement, dans ]0, %g[ Hz", nyq)
+				return fmt.Errorf("multiband: crossovers must increase strictly, in ]0, %g[ Hz", nyq)
 			}
 			prev = f
 		}
 		for i, c := range m.Bands {
 			if err := checkCompressor(c); err != nil {
-				return fmt.Errorf("multiband bands[%d] : %w", i, err)
+				return fmt.Errorf("multiband bands[%d]: %w", i, err)
 			}
 		}
 	}
 	if !finite(s.LevelOffsetLU) || math.Abs(s.LevelOffsetLU) > 24 {
-		return fmt.Errorf("level_offset doit être dans [-24, 24] LU (reçu %g)", s.LevelOffsetLU)
+		return fmt.Errorf("level_offset must be in [-24, 24] LU (got %g)", s.LevelOffsetLU)
 	}
 	if !finite(s.Width) || s.Width < 0 || s.Width > audioprofile.MaxWidth {
-		return fmt.Errorf("width doit être dans [0, %g] (reçu %g ; 0 : pas d'élargissement)", audioprofile.MaxWidth, s.Width)
+		return fmt.Errorf("width must be in [0, %g] (got %g; 0: no widening)", audioprofile.MaxWidth, s.Width)
 	}
 	if l := s.Limiter; l != nil {
 		if !finite(l.CeilingDB, l.LookaheadMs, l.ReleaseMs) || l.CeilingDB < -40 || l.CeilingDB > 0 || l.LookaheadMs < 0 || l.LookaheadMs > 50 || l.ReleaseMs < 0 {
-			return errors.New("limiter : ceiling dans [-40, 0] dBFS, lookahead dans [0, 50] ms, release >= 0")
+			return errors.New("limiter: ceiling in [-40, 0] dBFS, lookahead in [0, 50] ms, release >= 0")
 		}
 	}
 	return nil
 }
 
-// ValidateAmp vérifie des réglages d'ampli.
+// ValidateAmp checks amp settings.
 func ValidateAmp(s audioprofile.TubeAmpSettings) error {
 	if !finite(s.DriveDB, s.Bias, s.BassDB, s.MidDB, s.TrebleDB, s.OutputDB) {
-		return errors.New("valeur non finie")
+		return errors.New("non-finite value")
 	}
 	switch {
 	case s.DriveDB < 0:
-		return fmt.Errorf("drive doit être >= 0 (reçu %g)", s.DriveDB)
+		return fmt.Errorf("drive must be >= 0 (got %g)", s.DriveDB)
 	case s.Bias < 0 || s.Bias > 1:
-		return fmt.Errorf("bias doit être dans [0, 1] (reçu %g)", s.Bias)
+		return fmt.Errorf("bias must be in [0, 1] (got %g)", s.Bias)
 	case s.Stages < 0 || s.Stages > 4:
-		return fmt.Errorf("stages doit être dans [0, 4] (reçu %d)", s.Stages)
+		return fmt.Errorf("stages must be in [0, 4] (got %d)", s.Stages)
 	}
 	return nil
 }
@@ -599,8 +599,8 @@ func compressorToConfig(c audioprofile.CompressorSettings) *compressorConfig {
 	return &compressorConfig{Threshold: ptr(c.ThresholdDB), Ratio: ptr(c.Ratio), Attack: ptr(c.AttackMs), Release: ptr(c.ReleaseMs), Knee: ptr(c.KneeDB), Makeup: ptr(c.MakeupDB)}
 }
 
-// profileToConfig écrit un profil en entier. Un étage absent mais présent dans la base prédéfinie du
-// même nom est écrit « enabled: false », pour que le fichier se relise à l'identique.
+// profileToConfig writes a whole profile. A stage that is absent but present in the predefined base of the
+// same name is written "enabled: false", so that the file reads back identically.
 func profileToConfig(name string, s audioprofile.ProfileSettings) *profileConfig {
 	var base audioprofile.ProfileSettings
 	if p, ok := audioprofile.ParseProfile(name); ok {
@@ -657,8 +657,8 @@ func ampToConfig(s audioprofile.TubeAmpSettings) *ampConfig {
 		Treble: ptr(s.TrebleDB), Cabinet: ptr(s.Cabinet), Output: ptr(s.OutputDB)}
 }
 
-// Dump écrit, en YAML, les réglages effectifs (valeurs du fichier comprises) de tous les profils
-// et préréglages d'ampli, et les valeurs par défaut des effets : un point de départ complet à éditer.
+// Dump writes, as YAML, the effective settings (file values included) of all profiles
+// and amp presets, and the default values of the effects: a complete starting point to edit.
 func (c *Config) Dump(w io.Writer) error {
 	f := configFile{Profiles: map[string]*profileConfig{}, Amps: map[string]*ampConfig{}, FX: map[string]map[string]any{}}
 	for _, n := range c.ProfileNames() {
@@ -690,14 +690,14 @@ func (c *Config) Dump(w io.Writer) error {
 	return enc.Close()
 }
 
-// MarshalProfile écrit un profil au format du fichier de réglages (sous la clé profiles), pour le coller dans le
-// fichier. Un profil prédéfini est écrit en entier, étages supprimés compris (« enabled: false »).
+// MarshalProfile writes a profile in the settings file format (under the profiles key), to paste it into the
+// file. A predefined profile is written in full, removed stages included ("enabled: false").
 func MarshalProfile(name string, s audioprofile.ProfileSettings) ([]byte, error) {
 	name = strings.ToLower(name)
 	return marshal(configFile{Profiles: map[string]*profileConfig{name: profileToConfig(name, s)}})
 }
 
-// MarshalAmp écrit un préréglage d'ampli au format du fichier de réglages (sous la clé amps).
+// MarshalAmp writes an amp preset in the settings file format (under the amps key), to paste it into the
 func MarshalAmp(name string, s audioprofile.TubeAmpSettings) ([]byte, error) {
 	return marshal(configFile{Amps: map[string]*ampConfig{strings.ToLower(name): ampToConfig(s)}})
 }

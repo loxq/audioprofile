@@ -25,13 +25,13 @@ func TestPipelineBuild(t *testing.T) {
 	in := pcm(100, 20000, 2)
 	base := Pipeline{Rate: 44100, Channels: 2, Intensity: 1}
 
-	// rien demandé : le flux passe tel quel, avec ou sans configuration
+	// nothing requested: the stream passes as is, with or without a configuration
 	build, err := base.Build(nil)
 	if err != nil || !bytes.Equal(run(t, build, in), in) {
-		t.Errorf("chaîne vide : %v", err)
+		t.Errorf("empty chain: %v", err)
 	}
 
-	// profil prédéfini = ApplyProfile ; ampli = TubeAmp ; effet = fx
+	// predefined profile = ApplyProfile; amp = TubeAmp; effect = fx
 	p := base
 	p.Profile = "rock"
 	build, err = p.Build(nil)
@@ -40,40 +40,40 @@ func TestPipelineBuild(t *testing.T) {
 	}
 	want, _ := io.ReadAll(audioprofile.ApplyProfile(bytes.NewReader(in), 44100, 2, audioprofile.Rock, 1))
 	if got := run(t, build, in); !bytes.Equal(got, want) {
-		t.Error("le profil rock doit donner le même flux qu'ApplyProfile")
+		t.Error("the rock profile must give the same stream as ApplyProfile")
 	}
 	p = base
-	p.Amp, p.Profile = "crunch", "rock" // l'ampli est prioritaire
+	p.Amp, p.Profile = "crunch", "rock" // the amp takes precedence
 	build, err = p.Build(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want, _ = io.ReadAll(audioprofile.TubeAmp(bytes.NewReader(in), 44100, 2, audioprofile.AmpCrunch.Settings()))
 	if got := run(t, build, in); !bytes.Equal(got, want) {
-		t.Error("l'ampli crunch doit donner le même flux que TubeAmp")
+		t.Error("the crunch amp must give the same stream as TubeAmp")
 	}
 	p.Cabinet = true
 	cab, _ := p.Build(nil)
 	if bytes.Equal(run(t, cab, in), want) {
-		t.Error("Cabinet doit activer le baffle")
+		t.Error("Cabinet must enable the cabinet")
 	}
 
-	// les réglages du fichier s'appliquent
-	cfg, err := config.Parse(strings.NewReader("profiles:\n  reglage:\n    bands:\n      - {type: gain, gain: -12}\n"))
+	// the settings of the file apply
+	cfg, err := config.Parse(strings.NewReader("profiles:\n  tuned:\n    bands:\n      - {type: gain, gain: -12}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	p = base
-	p.Profile = "reglage"
+	p.Profile = "tuned"
 	build, err = p.Build(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a := amplitude(run(t, build, in), 5000, 20000); math.Abs(a-2000) > 150 {
-		t.Errorf("amplitude %g avec le gain du fichier, attendu ~2000", a)
+		t.Errorf("amplitude %g with the file's gain, want ~2000", a)
 	}
 
-	// les effets passent après, avec les défauts du fichier
+	// the effects come after, with the defaults of the file
 	cfg, _ = config.Parse(strings.NewReader("fx:\n  lpf: {freq: 500}\n"))
 	p = base
 	p.FX = []string{"lpf"}
@@ -84,7 +84,7 @@ func TestPipelineBuild(t *testing.T) {
 	direct := Pipeline{Rate: 44100, Channels: 2, Intensity: 1, FX: []string{"lpf:freq=500"}}
 	build2, _ := direct.Build(nil)
 	if !bytes.Equal(run(t, build, in), run(t, build2, in)) {
-		t.Error("un défaut du fichier doit valoir le paramètre écrit")
+		t.Error("a default from the file must equal the written parameter")
 	}
 }
 
@@ -95,12 +95,12 @@ func TestPipelineBuildErrors(t *testing.T) {
 		yml  string
 		want string
 	}{
-		"profil inconnu":    {Pipeline{Profile: "nope"}, "", `profil inconnu "nope"`},
-		"ampli inconnu":     {Pipeline{Amp: "nope"}, "", `ampli inconnu "nope"`},
-		"effet inconnu":     {Pipeline{FX: []string{"wah"}}, "", `effet inconnu "wah"`},
-		"param obligatoire": {Pipeline{FX: []string{"hpf"}}, "", `"freq" obligatoire`},
-		"param hors bornes": {Pipeline{FX: []string{"reverb:room=3"}}, "", "room doit être dans"},
-		"fichier invalide":  {Pipeline{Profile: "rock"}, "profiles:\n  rock:\n    compression: {ratio: 500}\n", "ratio"},
+		"unknown profile":     {Pipeline{Profile: "nope"}, "", `unknown profile "nope"`},
+		"unknown amp":         {Pipeline{Amp: "nope"}, "", `unknown amp "nope"`},
+		"unknown effect":      {Pipeline{FX: []string{"wah"}}, "", `unknown effect "wah"`},
+		"required param":      {Pipeline{FX: []string{"hpf"}}, "", `"freq" is required`},
+		"param out of bounds": {Pipeline{FX: []string{"reverb:room=3"}}, "", "room must be in"},
+		"invalid file":        {Pipeline{Profile: "rock"}, "profiles:\n  rock:\n    compression: {ratio: 500}\n", "ratio"},
 	} {
 		tc.p.Rate, tc.p.Channels, tc.p.Intensity = base.Rate, base.Channels, base.Intensity
 		cfg, err := config.Parse(strings.NewReader(tc.yml))
@@ -108,18 +108,18 @@ func TestPipelineBuildErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := tc.p.Build(cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s : %v, attendu %q", name, err, tc.want)
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
 	}
 }
 
-// Watch recharge le fichier dans la chaîne du Switcher, signale ce qui est invalide et s'arrête proprement.
+// Watch reloads the file into the Switcher's chain, reports what is invalid and stops cleanly.
 func TestWatch(t *testing.T) {
-	if _, err := Watch("/nulle/part.yaml", nil, Pipeline{}, WatchOptions{}); err == nil {
-		t.Error("un fichier absent doit être une erreur")
+	if _, err := Watch("/nowhere/file.yaml", nil, Pipeline{}, WatchOptions{}); err == nil {
+		t.Error("a missing file must be an error")
 	}
-	path := writeCfg(t, "profiles:\n  reglage:\n    bands:\n      - {type: gain, gain: -12}\n")
-	pl := Pipeline{Profile: "reglage", Rate: 44100, Channels: 2, Intensity: 1}
+	path := writeCfg(t, "profiles:\n  tuned:\n    bands:\n      - {type: gain, gain: -12}\n")
+	pl := Pipeline{Profile: "tuned", Rate: 44100, Channels: 2, Intensity: 1}
 	cfg, _ := config.Load(path)
 	build, err := pl.Build(cfg)
 	if err != nil {
@@ -137,9 +137,9 @@ func TestWatch(t *testing.T) {
 	}
 	defer stop()
 
-	go func() { // première moitié, puis attente du rechargement, puis le reste
+	go func() { // first half, then wait for the reload, then the rest
 		pw.Write(in[:2*44100*4])
-		waitForT(logs.has, "rechargé")
+		waitForT(logs.has, "reloaded")
 		pw.Write(in[2*44100*4:])
 		pw.Close()
 	}()
@@ -147,28 +147,28 @@ func TestWatch(t *testing.T) {
 	if _, err := io.ReadFull(sw, head); err != nil {
 		t.Fatal(err)
 	}
-	rewrite(t, path, "profiles:\n  reglage:\n    bands:\n      - {type: gain, gain: -3}\n")
-	waitFor(t, "rechargement", func() bool { return logs.has("rechargé") })
+	rewrite(t, path, "profiles:\n  tuned:\n    bands:\n      - {type: gain, gain: -3}\n")
+	waitFor(t, "reload", func() bool { return logs.has("reloaded") })
 	rest, err := io.ReadAll(sw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := append(head, rest...)
 	if len(out) != len(in) {
-		t.Fatalf("%d octets, attendu %d", len(out), len(in))
+		t.Fatalf("%d bytes, want %d", len(out), len(in))
 	}
 	if a := amplitude(out, 10000, 40000); math.Abs(a-2000) > 150 {
-		t.Errorf("avant : amplitude %g, attendu ~2000 (−12 dB)", a)
+		t.Errorf("before: amplitude %g, want ~2000 (−12 dB)", a)
 	}
 	if a := amplitude(out, 3*44100, frames); math.Abs(a-5660) > 300 {
-		t.Errorf("après : amplitude %g, attendu ~5660 (−3 dB)", a)
+		t.Errorf("after: amplitude %g, want ~5660 (−3 dB)", a)
 	}
 	stop()
-	stop() // sans effet
+	stop() // no effect
 	n := logs.count()
 	rewrite(t, path, "profiles: [\n")
 	time.Sleep(60 * time.Millisecond)
 	if logs.count() != n {
-		t.Error("après stop, Logf ne doit plus être appelé")
+		t.Error("after stop, Logf must no longer be called")
 	}
 }

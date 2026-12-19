@@ -15,29 +15,29 @@ func parseCfg(t *testing.T, yml string) *Config {
 	t.Helper()
 	c, err := Parse(strings.NewReader(yml))
 	if err != nil {
-		t.Fatalf("parseConfig : %v", err)
+		t.Fatalf("parseConfig: %v", err)
 	}
 	return c
 }
 
-// Un fichier vide ou absent ne change aucun réglage.
+// An empty or missing file changes no setting.
 func TestConfigEmptyKeepsDefaults(t *testing.T) {
-	for name, c := range map[string]*Config{"vide": parseCfg(t, ""), "commentaires": parseCfg(t, "# rien\n"), "nil": nil} {
+	for name, c := range map[string]*Config{"empty": parseCfg(t, ""), "comments": parseCfg(t, "# nothing\n"), "nil": nil} {
 		for _, p := range audioprofile.Profiles() {
 			got, ok := c.Profile(p.String())
 			if !ok || !reflect.DeepEqual(got, p.Settings()) {
-				t.Errorf("%s : profil %s modifié", name, p)
+				t.Errorf("%s: profile %s modified", name, p)
 			}
 		}
 		for _, a := range audioprofile.TubeAmpPresets() {
 			if got, ok := c.Amp(a.String()); !ok || got != a.Settings() {
-				t.Errorf("%s : ampli %s modifié", name, a)
+				t.Errorf("%s: amp %s modified", name, a)
 			}
 		}
 	}
 }
 
-// -dump-config relu donne exactement les mêmes réglages : le schéma YAML ne perd rien.
+// A re-read -dump-config gives exactly the same settings: the YAML schema loses nothing.
 func TestConfigDumpRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
 	if err := (&Config{}).Dump(&buf); err != nil {
@@ -47,20 +47,20 @@ func TestConfigDumpRoundTrip(t *testing.T) {
 	for _, p := range audioprofile.Profiles() {
 		got, _ := c.Profile(p.String())
 		if !reflect.DeepEqual(got, p.Settings()) {
-			t.Errorf("profil %s : %+v, attendu %+v", p, got, p.Settings())
+			t.Errorf("profile %s: %+v, want %+v", p, got, p.Settings())
 		}
 	}
 	for _, a := range audioprofile.TubeAmpPresets() {
 		if got, _ := c.Amp(a.String()); got != a.Settings() {
-			t.Errorf("ampli %s : %+v, attendu %+v", a, got, a.Settings())
+			t.Errorf("amp %s: %+v, want %+v", a, got, a.Settings())
 		}
 	}
 	if err := c.Validate(44100); err != nil {
-		t.Errorf("les valeurs par défaut doivent être valides : %v", err)
+		t.Errorf("the default values must be valid: %v", err)
 	}
 }
 
-// Le dump d'une configuration modifiée se relit à l'identique, y compris les étages supprimés.
+// The dump of a modified configuration reads back identically, removed stages included.
 func TestConfigDumpRoundTripWithOverrides(t *testing.T) {
 	c := parseCfg(t, `
 profiles:
@@ -85,7 +85,7 @@ profiles:
 		a, _ := c.Profile(n)
 		b, _ := c2.Profile(n)
 		if !reflect.DeepEqual(a, b) {
-			t.Errorf("profil %s : %+v, attendu %+v", n, b, a)
+			t.Errorf("profile %s: %+v, want %+v", n, b, a)
 		}
 	}
 }
@@ -108,99 +108,99 @@ amps:
 	def := audioprofile.Rock.Settings()
 	got, _ := c.Profile("rock")
 	if got.Compression.Ratio != 6 || got.Compression.ThresholdDB != def.Compression.ThresholdDB || got.Compression.ReleaseMs != def.Compression.ReleaseMs {
-		t.Errorf("compression : %+v (le reste doit garder %+v)", got.Compression, def.Compression)
+		t.Errorf("compression: %+v (the rest must keep %+v)", got.Compression, def.Compression)
 	}
 	if got.Saturation.DriveDB != 9 || got.Saturation.OutputDB != def.Saturation.OutputDB {
-		t.Errorf("saturation : %+v", got.Saturation)
+		t.Errorf("saturation: %+v", got.Saturation)
 	}
 	if !reflect.DeepEqual(got.Bands, def.Bands) {
-		t.Error("les bandes non précisées doivent rester celles du profil")
+		t.Error("unspecified bands must stay those of the profile")
 	}
 	hits, _ := c.Profile("radio-hits")
 	hdef := audioprofile.RadioHits.Settings()
 	if hits.Width != 1.5 || hits.Limiter.CeilingDB != -2 || hits.Limiter.ReleaseMs != hdef.Limiter.ReleaseMs {
-		t.Errorf("radio-hits : width %g, limiteur %+v", hits.Width, hits.Limiter)
+		t.Errorf("radio-hits: width %g, limiter %+v", hits.Width, hits.Limiter)
 	}
-	// une seule bande nommée : elle est fusionnée avec la bande de même rang, les autres gardent leur valeur de départ
+	// a single named band: it is merged with the band of the same rank, the others keep their starting value
 	if len(hits.Multiband.Bands) != 4 || hits.Multiband.Bands[0].Ratio != 4 || hits.Multiband.Bands[0].ThresholdDB != hdef.Multiband.Bands[0].ThresholdDB {
-		t.Errorf("multiband fusionné bande par bande : %+v", hits.Multiband.Bands)
+		t.Errorf("multiband merged band by band: %+v", hits.Multiband.Bands)
 	}
 	if !reflect.DeepEqual(hits.Multiband.Bands[1:], hdef.Multiband.Bands[1:]) {
-		t.Errorf("les bandes non nommées doivent garder leur valeur de départ : %+v", hits.Multiband.Bands[1:])
+		t.Errorf("unnamed bands must keep their starting value: %+v", hits.Multiband.Bands[1:])
 	}
 	if err := c.Validate(44100); err != nil {
-		t.Errorf("la configuration est valide : %v", err)
+		t.Errorf("the configuration is valid: %v", err)
 	}
 	amp, _ := c.Amp("crunch")
 	adef := audioprofile.AmpCrunch.Settings()
 	if amp.DriveDB != 12 || !amp.Cabinet || amp.BassDB != adef.BassDB || amp.Stages != adef.Stages {
-		t.Errorf("ampli : %+v", amp)
+		t.Errorf("amp: %+v", amp)
 	}
-	// le paquet n'est pas modifié
+	// the package is not modified
 	if !reflect.DeepEqual(audioprofile.Rock.Settings(), def) {
-		t.Error("la configuration a modifié les valeurs du paquet")
+		t.Error("the configuration modified the package's values")
 	}
 }
 
 func TestConfigNewProfile(t *testing.T) {
 	c := parseCfg(t, `
 profiles:
-  doux:
+  soft:
     bands:
       - {type: highshelf, freq: 8000, gain: -3}
-  chaud:
+  warm:
     base: Jazz
     saturation: {drive: 5}
 `)
-	doux, ok := c.Profile("doux")
-	if !ok || len(doux.Bands) != 1 || doux.Bands[0].Type != audioprofile.HighShelf || doux.Compression != nil || doux.Limiter != nil {
-		t.Errorf("profil neuf : %+v", doux)
+	soft, ok := c.Profile("soft")
+	if !ok || len(soft.Bands) != 1 || soft.Bands[0].Type != audioprofile.HighShelf || soft.Compression != nil || soft.Limiter != nil {
+		t.Errorf("new profile: %+v", soft)
 	}
-	chaud, _ := c.Profile("chaud")
-	if !reflect.DeepEqual(chaud.Bands, audioprofile.Jazz.Settings().Bands) || chaud.Saturation.DriveDB != 5 {
-		t.Errorf("profil sur base : %+v", chaud)
+	warm, _ := c.Profile("warm")
+	if !reflect.DeepEqual(warm.Bands, audioprofile.Jazz.Settings().Bands) || warm.Saturation.DriveDB != 5 {
+		t.Errorf("profile on a base: %+v", warm)
 	}
 	names := strings.Join(c.ProfileNames(), " ")
-	if !strings.Contains(names, "rock") || !strings.HasSuffix(names, "chaud doux") {
-		t.Errorf("profileNames : %s", names)
+	if !strings.Contains(names, "rock") || !strings.HasSuffix(names, "soft warm") {
+		t.Errorf("profileNames: %s", names)
 	}
 }
 
 func TestConfigErrors(t *testing.T) {
 	for name, tc := range map[string]struct{ yml, want string }{
-		"clé inconnue":      {"profiles:\n  rock:\n    compresion: {ratio: 2}\n", "compresion"},
-		"clé de section":    {"profiles:\n  rock:\n    compression: {ratioo: 2}\n", "ratioo"},
-		"section inconnue":  {"profils: {}\n", "profils"},
-		"base inconnue":     {"profiles:\n  x:\n    base: nope\n", "base"},
-		"type de bande":     {"profiles:\n  x:\n    bands:\n      - {type: shelf, freq: 100}\n", "shelf"},
-		"effet inconnu":     {"fx:\n  reverbe: {mix: 1}\n", "reverbe"},
-		"paramètre inconnu": {"fx:\n  delay: {temps: 1}\n", "temps"},
-		"pas un nombre":     {"fx:\n  delay: {time: beaucoup}\n", "pas un nombre"},
-		"yaml invalide":     {"profiles: [\n", "yaml"},
-		"enabled de bande":  {"profiles:\n  radio-hits:\n    multiband:\n      bands:\n        - {enabled: false}\n", "enabled"},
+		"unknown key":       {"profiles:\n  rock:\n    compresion: {ratio: 2}\n", "compresion"},
+		"section key":       {"profiles:\n  rock:\n    compression: {ratioo: 2}\n", "ratioo"},
+		"unknown section":   {"profile: {}\n", "profile"},
+		"unknown base":      {"profiles:\n  x:\n    base: nope\n", "base"},
+		"band type":         {"profiles:\n  x:\n    bands:\n      - {type: shelf, freq: 100}\n", "shelf"},
+		"unknown effect":    {"fx:\n  reverbe: {mix: 1}\n", "reverbe"},
+		"unknown parameter": {"fx:\n  delay: {temps: 1}\n", "temps"},
+		"not a number":      {"fx:\n  delay: {time: lots}\n", "not a number"},
+		"invalid yaml":      {"profiles: [\n", "yaml"},
+		"band enabled":      {"profiles:\n  radio-hits:\n    multiband:\n      bands:\n        - {enabled: false}\n", "enabled"},
 	} {
 		_, err := Parse(strings.NewReader(tc.yml))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s : erreur %v, attendu qu'elle contienne %q", name, err, tc.want)
+			t.Errorf("%s: error %v, want it to contain %q", name, err, tc.want)
 		}
 	}
 	for name, tc := range map[string]struct{ yml, want string }{
 		"gain":       {"profiles:\n  x:\n    bands:\n      - {type: peaking, freq: 100, gain: 40}\n", "gain"},
-		"fréquence":  {"profiles:\n  x:\n    bands:\n      - {type: peaking, freq: 30000, gain: 1}\n", "freq"},
+		"frequency":  {"profiles:\n  x:\n    bands:\n      - {type: peaking, freq: 30000, gain: 1}\n", "freq"},
 		"ratio":      {"profiles:\n  rock:\n    compression: {ratio: 500}\n", "ratio"},
-		"largeur":    {"profiles:\n  x:\n    width: 9\n    bands:\n      - {type: gain, gain: 1}\n", "width"},
-		"limiteur":   {"profiles:\n  x:\n    limiter: {ceiling: 3}\n", "limiter"},
+		"width":      {"profiles:\n  x:\n    width: 9\n    bands:\n      - {type: gain, gain: 1}\n", "width"},
+		"limiter":    {"profiles:\n  x:\n    limiter: {ceiling: 3}\n", "limiter"},
 		"saturation": {"profiles:\n  x:\n    saturation: {drive: 3, bias: 2}\n", "saturation"},
-		"ampli":      {"amps:\n  clean: {bias: 5}\n", "ampli"},
+		"amp":        {"amps:\n  clean: {bias: 5}\n", "amp"},
 		"nan":        {"profiles:\n  x:\n    bands:\n      - {type: peaking, freq: .nan}\n", "x"},
 	} {
 		c := parseCfg(t, tc.yml)
 		if err := c.Validate(44100); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s : erreur %v, attendu qu'elle contienne %q", name, err, tc.want)
+			t.Errorf("%s: error %v, want it to contain %q", name, err, tc.want)
 		}
 	}
 	if _, err := Load(filepath.Join(t.TempDir(), "absent.yaml")); err == nil {
-		t.Error("un fichier absent doit être une erreur (le chemin est explicite)")
+		t.Error("a missing file must be an error (the path is explicit)")
 	}
 }
 
@@ -208,47 +208,47 @@ func TestConfigFXDefaults(t *testing.T) {
 	c := parseCfg(t, "fx:\n  delay: {time: 350, pingpong: true}\n  hpf: {freq: 80}\n")
 	d := c.FXDefaults()
 	if d["delay"]["time"] != 350 || d["delay"]["pingpong"] != 1 || d["hpf"]["freq"] != 80 {
-		t.Errorf("valeurs par défaut lues : %v", d)
+		t.Errorf("default values read: %v", d)
 	}
-	// ce que fx.Parse en fait : la ligne de commande l'emporte, et un défaut rend freq facultatif
+	// what fx.Parse makes of it: the command line wins, and a default makes freq optional
 	e, err := fx.Parse("delay:feedback=0.2", d)
 	if err != nil || e.Vals["time"] != 350 || e.Vals["pingpong"] != 1 || e.Vals["feedback"] != 0.2 {
-		t.Errorf("delay : %v %v", err, e.Vals)
+		t.Errorf("delay: %v %v", err, e.Vals)
 	}
 	if e, _ = fx.Parse("delay:time=100", d); e.Vals["time"] != 100 {
-		t.Error("la valeur donnée doit l'emporter sur le fichier")
+		t.Error("the given value must win over the file")
 	}
 	if e, err = fx.Parse("hpf", d); err != nil || e.Vals["freq"] != 80 {
-		t.Errorf("un défaut du fichier rend le paramètre facultatif : %v, %v", e.Vals, err)
+		t.Errorf("a default from the file makes the parameter optional: %v, %v", e.Vals, err)
 	}
 	if (*Config)(nil).FXDefaults() != nil || parseCfg(t, "").FXDefaults() != nil {
-		t.Error("sans fichier, pas de valeurs par défaut")
+		t.Error("without a file, no default values")
 	}
 }
 
-// Les valeurs de départ d'un étage activé sont publiques, pour que le panneau en montre les mêmes.
+// The starting values of an enabled stage are public, so that the panel shows the same ones.
 func TestStartValues(t *testing.T) {
 	if c := StartCompressor(); c.Ratio != 2 || c.ThresholdDB != -20 || c.KneeDB != 6 {
-		t.Errorf("StartCompressor : %+v", c)
+		t.Errorf("StartCompressor: %+v", c)
 	}
 	c := parseCfg(t, "profiles:\n  x:\n    limiter: {ceiling: -3}\n    compression: {ratio: 5}\n")
 	x, _ := c.Profile("x")
 	if x.Limiter.LookaheadMs != StartLimiter().LookaheadMs || x.Limiter.ReleaseMs != StartLimiter().ReleaseMs || x.Compression.ThresholdDB != StartCompressor().ThresholdDB {
-		t.Errorf("un étage activé part des valeurs de départ : %+v %+v", x.Limiter, x.Compression)
+		t.Errorf("an enabled stage starts from the starting values: %+v %+v", x.Limiter, x.Compression)
 	}
 }
 
-// MarshalProfile et MarshalAmp écrivent ce que Parse relit.
+// MarshalProfile and MarshalAmp write what Parse reads back.
 func TestMarshalRoundTrip(t *testing.T) {
 	ps := audioprofile.RadioHits.Settings()
 	ps.Width = 1.5
-	b, err := MarshalProfile("Mon-Profil", ps)
-	if err != nil || !strings.HasPrefix(string(b), "profiles:\n  mon-profil:") {
-		t.Fatalf("MarshalProfile : %v\n%s", err, b)
+	b, err := MarshalProfile("My-Profile", ps)
+	if err != nil || !strings.HasPrefix(string(b), "profiles:\n  my-profile:") {
+		t.Fatalf("MarshalProfile: %v\n%s", err, b)
 	}
 	c := parseCfg(t, string(b))
-	if got, ok := c.Profile("mon-profil"); !ok || !reflect.DeepEqual(got, ps) {
-		t.Errorf("profil relu : %+v", got)
+	if got, ok := c.Profile("my-profile"); !ok || !reflect.DeepEqual(got, ps) {
+		t.Errorf("profile read back: %+v", got)
 	}
 	as := audioprofile.AmpCrunch.Settings()
 	as.Cabinet = true
@@ -257,67 +257,67 @@ func TestMarshalRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := parseCfg(t, string(b)).Amp("crunch"); got != as {
-		t.Errorf("ampli relu : %+v", got)
+		t.Errorf("amp read back: %+v", got)
 	}
 }
 
-// Bandes du multibande : celles qu'on ne nomme pas gardent leur valeur de départ, tant que le profil en a une à garder.
+// Bands of the multiband: those not named keep their starting value, as long as the profile has one to keep.
 func TestConfigMultibandMissingBands(t *testing.T) {
-	hdef := audioprofile.RadioHits.Settings().Multiband // 3 séparations, 4 bandes
+	hdef := audioprofile.RadioHits.Settings().Multiband // 3 crossovers, 4 bands
 	load := func(yml string) (audioprofile.MultibandSettings, error) {
 		c := parseCfg(t, yml)
 		s, _ := c.Profile("radio-hits")
 		return *s.Multiband, c.Validate(44100)
 	}
-	// 1. la 2e bande seule : {} devant ou une liste plus courte, même résultat que de tout nommer
+	// 1. the 2nd band alone: {} in front or a shorter list, same result as naming everything
 	m, err := load("profiles:\n  radio-hits:\n    multiband:\n      bands:\n        - {}\n        - {ratio: 5}\n")
 	if err != nil || len(m.Bands) != 4 || m.Bands[1].Ratio != 5 || m.Bands[0] != hdef.Bands[0] || m.Bands[2] != hdef.Bands[2] || m.Bands[3] != hdef.Bands[3] {
-		t.Errorf("bande 2 seule : %v %+v", err, m.Bands)
+		t.Errorf("band 2 alone: %v %+v", err, m.Bands)
 	}
-	// 2. toutes nommées : rien de changé
+	// 2. all named: nothing changed
 	m, err = load("profiles:\n  radio-hits:\n    multiband:\n      bands: [{}, {}, {}, {}]\n")
 	if err != nil || !reflect.DeepEqual(m, *hdef) {
-		t.Errorf("quatre {} : %v %+v", err, m)
+		t.Errorf("quatre {}: %v %+v", err, m)
 	}
-	// 3. trois bandes (deux séparations) : la liste donnée suffit, rien n'est ajouté
+	// 3. three bands (two crossovers): the given list is enough, nothing is added
 	m, err = load("profiles:\n  radio-hits:\n    multiband:\n      crossovers: [200, 3000]\n      bands: [{ratio: 5}, {}, {}]\n")
 	if err != nil || len(m.Bands) != 3 || m.Bands[0].Ratio != 5 {
-		t.Errorf("trois bandes : %v %+v", err, m.Bands)
+		t.Errorf("three bands: %v %+v", err, m.Bands)
 	}
-	// 4. trois bandes demandées, une seule nommée : les rangs 2 et 3 viennent du profil de base
+	// 4. three bands requested, only one named: ranks 2 and 3 come from the base profile
 	m, err = load("profiles:\n  radio-hits:\n    multiband:\n      crossovers: [200, 3000]\n      bands: [{ratio: 5}]\n")
 	if err != nil || len(m.Bands) != 3 || m.Bands[1] != hdef.Bands[1] || m.Bands[2] != hdef.Bands[2] {
-		t.Errorf("trois bandes, une nommée : %v %+v", err, m.Bands)
+		t.Errorf("three bands, one named: %v %+v", err, m.Bands)
 	}
-	// 5. plus de bandes que le profil n'en a : rien à garder pour la 5e, l'erreur dit combien il en faut
+	// 5. more bands than the profile has: nothing to keep for the 5th, the error says how many are needed
 	_, err = load("profiles:\n  radio-hits:\n    multiband:\n      crossovers: [100, 500, 2000, 8000]\n      bands: [{ratio: 5}]\n")
-	if err == nil || !strings.Contains(err.Error(), "4 séparations demandent 5 bandes (reçu 4)") {
-		t.Errorf("cinq bandes, une nommée : %v", err)
+	if err == nil || !strings.Contains(err.Error(), "4 crossovers require 5 bands (got 4)") {
+		t.Errorf("five bands, one named: %v", err)
 	}
-	// 6. plus de bandes nommées que de séparations : refusé, la liste n'est pas tronquée
+	// 6. more bands named than crossovers: refused, the list is not truncated
 	_, err = load("profiles:\n  radio-hits:\n    multiband:\n      bands: [{}, {}, {}, {}, {}]\n")
-	if err == nil || !strings.Contains(err.Error(), "3 séparations demandent 4 bandes (reçu 5)") {
-		t.Errorf("cinq bandes pour trois séparations : %v", err)
+	if err == nil || !strings.Contains(err.Error(), "3 crossovers require 4 bands (got 5)") {
+		t.Errorf("five bands for three crossovers: %v", err)
 	}
-	// 7. un profil neuf n'a rien à garder : les bandes partent du compresseur de départ et la liste doit être complète
-	c := parseCfg(t, "profiles:\n  neuf:\n    multiband:\n      crossovers: [1000]\n      bands: [{ratio: 3}]\n")
-	neuf, _ := c.Profile("neuf")
-	if len(neuf.Multiband.Bands) != 1 || neuf.Multiband.Bands[0].ThresholdDB != StartCompressor().ThresholdDB {
-		t.Errorf("profil neuf : %+v", neuf.Multiband)
+	// 7. a new profile has nothing to keep: the bands start from the starting compressor and the list must be complete
+	c := parseCfg(t, "profiles:\n  fresh:\n    multiband:\n      crossovers: [1000]\n      bands: [{ratio: 3}]\n")
+	fresh, _ := c.Profile("fresh")
+	if len(fresh.Multiband.Bands) != 1 || fresh.Multiband.Bands[0].ThresholdDB != StartCompressor().ThresholdDB {
+		t.Errorf("new profile: %+v", fresh.Multiband)
 	}
-	if err := c.Validate(44100); err == nil || !strings.Contains(err.Error(), "1 séparations demandent 2 bandes (reçu 1)") {
-		t.Errorf("profil neuf, bande manquante : %v", err)
+	if err := c.Validate(44100); err == nil || !strings.Contains(err.Error(), "1 crossovers require 2 bands (got 1)") {
+		t.Errorf("new profile, missing band: %v", err)
 	}
 }
 
 func TestConfigLevelOffset(t *testing.T) {
-	c := parseCfg(t, "profiles:\n  radio-hits:\n    level_offset: 4.5\n  neuf:\n    base: rock\n")
+	c := parseCfg(t, "profiles:\n  radio-hits:\n    level_offset: 4.5\n  fresh:\n    base: rock\n")
 	hits, _ := c.Profile("radio-hits")
-	neuf, _ := c.Profile("neuf")
-	if hits.LevelOffsetLU != 4.5 || neuf.LevelOffsetLU != audioprofile.Rock.Settings().LevelOffsetLU {
-		t.Errorf("écarts : %g et %g", hits.LevelOffsetLU, neuf.LevelOffsetLU)
+	fresh, _ := c.Profile("fresh")
+	if hits.LevelOffsetLU != 4.5 || fresh.LevelOffsetLU != audioprofile.Rock.Settings().LevelOffsetLU {
+		t.Errorf("gaps: %g and %g", hits.LevelOffsetLU, fresh.LevelOffsetLU)
 	}
 	if err := parseCfg(t, "profiles:\n  rock:\n    level_offset: 40\n").Validate(44100); err == nil || !strings.Contains(err.Error(), "level_offset") {
-		t.Errorf("hors bornes : %v", err)
+		t.Errorf("out of bounds: %v", err)
 	}
 }

@@ -13,7 +13,7 @@ import (
 
 const swRate = 44100
 
-// swSignal renvoie n trames stéréo d'un mélange d'harmoniques et de bruit (déterministe).
+// swSignal returns n stereo frames of a mix of harmonics and noise (deterministic).
 func swSignal(n int) []byte {
 	rng := rand.New(rand.NewSource(1))
 	b := make([]byte, 0, n*4)
@@ -51,7 +51,7 @@ func maxDiff(a, b []byte, from, to int) float64 {
 	return m
 }
 
-// readSwap lit atBytes octets, demande build, puis lit le reste.
+// readSwap reads atBytes bytes, requests build, then reads the rest.
 func readSwap(t *testing.T, sw *Switcher, atBytes int, build func(io.Reader) io.Reader) []byte {
 	t.Helper()
 	head := make([]byte, atBytes)
@@ -62,86 +62,86 @@ func readSwap(t *testing.T, sw *Switcher, atBytes int, build func(io.Reader) io.
 	return append(head, readAll(t, sw)...)
 }
 
-// Sans Swap, un Switcher est exactement la chaîne, même avec une source qui rend des lectures minuscules.
+// Without Swap, a Switcher is exactly the chain, even with a source that returns tiny reads.
 func TestSwitcherWithoutSwapIsTheChain(t *testing.T) {
 	in := swSignal(20000)
 	for _, p := range []Profile{Rock, RadioHits} {
 		want := readAll(t, profileBuild(p, 1)(bytes.NewReader(in)))
 		for name, src := range map[string]io.Reader{
-			"entière": bytes.NewReader(in),
-			"1 octet": iotest.OneByteReader(bytes.NewReader(in)),
-			"moitié":  iotest.HalfReader(bytes.NewReader(in)),
+			"whole":  bytes.NewReader(in),
+			"1 byte": iotest.OneByteReader(bytes.NewReader(in)),
+			"half":   iotest.HalfReader(bytes.NewReader(in)),
 		} {
 			if got := readAll(t, NewSwitcher(src, swRate, 2, profileBuild(p, 1))); !bytes.Equal(got, want) {
-				t.Errorf("%s, %s : le flux diffère de la chaîne", p, name)
+				t.Errorf("%s, %s: the stream differs from the chain", p, name)
 			}
 		}
 	}
 }
 
-// Passer à une chaîne identique ne s'entend pas : la nouvelle, mise en régime sur l'historique, redonne
-// le même signal (même un profil radio avec AGC lent et limiteur à anticipation).
+// Switching to an identical chain is inaudible: the new one, warmed up on the history, gives back
+// the same signal (even a radio profile with a slow AGC and a look-ahead limiter).
 func TestSwitcherSwapToSameChainIsTransparent(t *testing.T) {
 	in := swSignal(6 * swRate)
 	for _, p := range []Profile{Rock, RadioHits, Tube} {
 		want := readAll(t, profileBuild(p, 1)(bytes.NewReader(in)))
 		got := readSwap(t, NewSwitcher(bytes.NewReader(in), swRate, 2, profileBuild(p, 1)), 4*swRate*4, profileBuild(p, 1))
 		if len(got) != len(want) {
-			t.Fatalf("%s : %d octets, attendu %d", p, len(got), len(want))
+			t.Fatalf("%s: %d bytes, want %d", p, len(got), len(want))
 		}
-		if d := maxDiff(got, want, 0, len(got)/2); d > 400 { // 1,2 % de la pleine échelle, pour des crêtes de ~10 000
-			t.Errorf("%s : écart maximal %g après un changement vers la même chaîne", p, d)
+		if d := maxDiff(got, want, 0, len(got)/2); d > 400 { // 1.2% of full scale, for peaks of ~10000
+			t.Errorf("%s: maximum gap %g after a change to the same chain", p, d)
 		}
 		if !bytes.Equal(got[:4*swRate*4], want[:4*swRate*4]) {
-			t.Errorf("%s : avant le changement, le flux doit être celui de l'ancienne chaîne", p)
+			t.Errorf("%s: before the change, the stream must be that of the old chain", p)
 		}
 	}
 }
 
-// Vers une autre chaîne : l'ancienne jusqu'au changement, un fondu, puis la nouvelle ; même longueur
-// que la source, sans trou ni saut.
+// To another chain: the old one until the change, a crossfade, then the new one; same length
+// as the source, with no gap or jump.
 func TestSwitcherSwapToOtherChain(t *testing.T) {
 	in := swSignal(6 * swRate)
 	oldB := readAll(t, profileBuild(Rock, 1)(bytes.NewReader(in)))
 	newB := readAll(t, profileBuild(Electronic, 2)(bytes.NewReader(in)))
-	at := 3 * swRate // en trames, multiple d'un bloc : 3*44100 = 132300 ; on se cale sur le bloc suivant
+	at := 3 * swRate // in frames, a multiple of a block: 3*44100 = 132300; we align on the next block
 	at -= at % switchBlock
 	got := readSwap(t, NewSwitcher(bytes.NewReader(in), swRate, 2, profileBuild(Rock, 1)), at*4, profileBuild(Electronic, 2))
 	if len(got) != len(in) {
-		t.Fatalf("%d octets, attendu %d", len(got), len(in))
+		t.Fatalf("%d bytes, want %d", len(got), len(in))
 	}
 	if !bytes.Equal(got[:at*4], oldB[:at*4]) {
-		t.Error("avant le changement : ce doit être l'ancienne chaîne, à l'identique")
+		t.Error("before the change: this must be the old chain, identical")
 	}
 	fade := int(switchFadeMs / 1000 * swRate)
 	if d := maxDiff(got, newB, 2*(at+fade+swRate/10), len(got)/2); d > 600 {
-		t.Errorf("après le fondu : écart %g avec la nouvelle chaîne", d)
+		t.Errorf("after the fade: gap %g with the new chain", d)
 	}
-	// pas de saut : l'écart entre deux échantillons successifs reste de l'ordre de ceux des flux eux-mêmes
+	// no jump: the gap between two successive samples stays of the order of those of the streams themselves
 	maxStep := func(b []byte, from, to int) float64 {
 		m := 0.0
-		for i := from + 2; i < to; i += 2 { // un canal
+		for i := from + 2; i < to; i += 2 { // one channel
 			m = math.Max(m, math.Abs(sample(b, i)-sample(b, i-2)))
 		}
 		return m
 	}
-	from, to := 2*(at-swRate/2), 2*(at+swRate/2) // indices d'échantillons (deux canaux par trame)
+	from, to := 2*(at-swRate/2), 2*(at+swRate/2) // sample indices (two channels per frame)
 	ref := math.Max(maxStep(oldB, from, to), maxStep(newB, from, to))
 	if s := maxStep(got, from, to); s > 1.5*ref {
-		t.Errorf("saut au changement : pas maximal %g, contre %g pour les flux seuls", s, ref)
+		t.Errorf("jump at the change: maximum step %g, versus %g for the streams alone", s, ref)
 	}
 }
 
-// Les longueurs restent celles de la source, quel que soit le moment du changement : au tout début (historique
-// plus court que la mise en régime), au milieu d'un fondu, et juste avant la fin.
+// The lengths stay those of the source, whatever the moment of the change: at the very start (history
+// shorter than the warm-up), in the middle of a fade, and just before the end.
 func TestSwitcherKeepsLength(t *testing.T) {
 	in := swSignal(3 * swRate)
 	for name, tc := range map[string]struct{ at []int }{
-		"avant la première lecture": {[]int{0}},
-		"dès le premier bloc":       {[]int{switchBlock * 4}},
-		"pendant un fondu":          {[]int{switchBlock * 8, switchBlock*8 + switchBlock*4}},
-		"près de la fin":            {[]int{len(in) - switchBlock*4*2}},
-		"deux changements":          {[]int{swRate * 4, swRate * 4 * 2}},
+		"before the first read": {[]int{0}},
+		"from the first block":  {[]int{switchBlock * 4}},
+		"during a fade":         {[]int{switchBlock * 8, switchBlock*8 + switchBlock*4}},
+		"near the end":          {[]int{len(in) - switchBlock*4*2}},
+		"two changes":           {[]int{swRate * 4, swRate * 4 * 2}},
 	} {
 		sw := NewSwitcher(bytes.NewReader(in), swRate, 2, profileBuild(RadioHits, 1))
 		var got []byte
@@ -149,7 +149,7 @@ func TestSwitcherKeepsLength(t *testing.T) {
 		for i, at := range tc.at {
 			buf := make([]byte, at-prev)
 			if _, err := io.ReadFull(sw, buf); err != nil {
-				t.Fatalf("%s : %v", name, err)
+				t.Fatalf("%s: %v", name, err)
 			}
 			got = append(got, buf...)
 			prev = at
@@ -157,36 +157,36 @@ func TestSwitcherKeepsLength(t *testing.T) {
 		}
 		got = append(got, readAll(t, sw)...)
 		if len(got) != len(in) {
-			t.Errorf("%s : %d octets, attendu %d", name, len(got), len(in))
+			t.Errorf("%s: %d bytes, want %d", name, len(got), len(in))
 		}
 	}
 }
 
-// Un changement vers une chaîne sans effet laisse passer le signal tel quel une fois le fondu fini.
+// A change to a chain with no effect lets the signal through as is once the fade is over.
 func TestSwitcherSwapToPassthrough(t *testing.T) {
 	in := swSignal(2 * swRate)
 	at := 20 * switchBlock
 	got := readSwap(t, NewSwitcher(bytes.NewReader(in), swRate, 2, profileBuild(Rock, 1)), at*4, func(r io.Reader) io.Reader { return r })
 	fade := int(switchFadeMs / 1000 * swRate)
 	if !bytes.Equal(got[(at+fade+switchBlock)*4:], in[(at+fade+switchBlock)*4:]) {
-		t.Error("après le fondu, une chaîne vide doit rendre la source")
+		t.Error("after the fade, an empty chain must return the source")
 	}
 }
 
-// Une erreur de la source remonte, une fois les données déjà lues traitées.
+// A source error comes back up, once the data already read has been processed.
 func TestSwitcherSourceError(t *testing.T) {
 	in := swSignal(5000)
 	sw := NewSwitcher(io.MultiReader(bytes.NewReader(in), iotest.ErrReader(io.ErrClosedPipe)), swRate, 2, profileBuild(Rock, 1))
 	got, err := io.ReadAll(sw)
 	if err != io.ErrClosedPipe {
-		t.Errorf("erreur %v, attendu %v", err, io.ErrClosedPipe)
+		t.Errorf("error %v, want %v", err, io.ErrClosedPipe)
 	}
 	if len(got) == 0 {
-		t.Error("les données avant l'erreur doivent sortir")
+		t.Error("the data before the error must come out")
 	}
 }
 
-// Swap depuis un autre goroutine pendant la lecture (à lancer avec -race) ; la mémoire de l'historique reste bornée.
+// Swap from another goroutine during reading (run with -race); the history memory stays bounded.
 func TestSwitcherConcurrentSwap(t *testing.T) {
 	in := swSignal(4 * swRate)
 	sw := NewSwitcher(bytes.NewReader(in), swRate, 2, profileBuild(Rock, 1))
@@ -207,7 +207,7 @@ func TestSwitcherConcurrentSwap(t *testing.T) {
 	}()
 	var got []byte
 	buf := make([]byte, switchBlock*4)
-	for { // lecture par blocs, avec une pause : le goroutine de Swap a le temps d'en glisser plusieurs
+	for { // read in blocks, with a pause: the Swap goroutine has time to slip in several
 		n, err := sw.Read(buf)
 		got = append(got, buf[:n]...)
 		if err != nil {
@@ -218,14 +218,14 @@ func TestSwitcherConcurrentSwap(t *testing.T) {
 	close(stop)
 	wg.Wait()
 	if len(got) != len(in) {
-		t.Errorf("%d octets, attendu %d", len(got), len(in))
+		t.Errorf("%d bytes, want %d", len(got), len(in))
 	}
 	if limit := (int(switchWarmupMs/1000*swRate) + 4*switchBlock) * 4 * 3; len(sw.hub.data) > limit {
-		t.Errorf("l'historique garde %d octets, plus que ~%d", len(sw.hub.data), limit)
+		t.Errorf("the history keeps %d bytes, more than ~%d", len(sw.hub.data), limit)
 	}
 }
 
-// Coût d'un changement : la mise en régime rejoue deux secondes de signal.
+// Cost of a change: the warm-up replays two seconds of signal.
 func BenchmarkSwitcherSwap(b *testing.B) {
 	in := swSignal(4 * swRate)
 	for _, p := range []Profile{Rock, RadioHits} {
@@ -236,7 +236,7 @@ func BenchmarkSwitcherSwap(b *testing.B) {
 				io.CopyN(io.Discard, sw, 3*swRate*4)
 				sw.Swap(profileBuild(p, 1))
 				b.StartTimer()
-				io.CopyN(io.Discard, sw, switchBlock*4) // le bloc qui prend en compte le changement
+				io.CopyN(io.Discard, sw, switchBlock*4) // the block that takes the change into account
 			}
 		})
 	}

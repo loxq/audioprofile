@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// meteredFake est un Backend qui mesure : à chaque appel de Meters, il renvoie l'image suivante.
+// meteredFake is a Backend that measures: at each call of Meters, it returns the next frame.
 type meteredFake struct {
 	fake
 	mu     sync.Mutex
@@ -44,7 +44,7 @@ func withFastMeters(t *testing.T) {
 	t.Cleanup(func() { meterInterval = old })
 }
 
-// readEvents lit n événements « data: » d'un flux d'événements.
+// readEvents reads n "data:" events from an event stream.
 func readEvents(t *testing.T, resp *http.Response, n int) []MeterFrame {
 	t.Helper()
 	var out []MeterFrame
@@ -54,13 +54,13 @@ func readEvents(t *testing.T, resp *http.Response, n int) []MeterFrame {
 		if data, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
 			var f MeterFrame
 			if err := json.Unmarshal([]byte(data), &f); err != nil {
-				t.Fatalf("événement illisible : %v\n%s", err, data)
+				t.Fatalf("unreadable event: %v\n%s", err, data)
 			}
 			out = append(out, f)
 		}
 	}
 	if len(out) < n {
-		t.Fatalf("%d événements reçus, attendu %d (%v)", len(out), n, sc.Err())
+		t.Fatalf("%d events received, want %d (%v)", len(out), n, sc.Err())
 	}
 	return out
 }
@@ -80,27 +80,27 @@ func TestMetersStream(t *testing.T) {
 		t.Fatalf("%d %v", resp.StatusCode, resp.Header)
 	}
 	evs := readEvents(t, resp, 4)
-	// les images arrivent dans l'ordre, avec tous leurs champs
+	// the frames arrive in order, with all their fields
 	if evs[0].In.PeakDB[0] != -6 || evs[1].In.PeakDB[0] != -12 || evs[2].In.PeakDB[0] != -6 {
-		t.Errorf("ordre des images : %v %v %v", evs[0].In.PeakDB, evs[1].In.PeakDB, evs[2].In.PeakDB)
+		t.Errorf("frame order: %v %v %v", evs[0].In.PeakDB, evs[1].In.PeakDB, evs[2].In.PeakDB)
 	}
 	e := evs[0]
 	if e.In.Clips != 3 || e.In.MomentaryLUFS != -20 || e.In.ShortTermLUFS != -21 || len(e.In.Spectrum) != 3 || len(e.In.RMSDB) != 2 || len(e.Curve) != 3 || e.Curve[2] != 6 {
-		t.Errorf("image : %+v", e)
+		t.Errorf("image: %+v", e)
 	}
 	if len(evs[1].Curve) != 0 {
-		t.Errorf("sans courbe : %v", evs[1].Curve)
+		t.Errorf("without a curve: %v", evs[1].Curve)
 	}
-	// les noms JSON sont ceux que lit la page
+	// the JSON names are those the page reads
 	raw, _ := json.Marshal(e)
 	for _, key := range []string{`"in":`, `"out":`, `"curve":`, `"peakDb":`, `"rmsDb":`, `"clips":`, `"momentary":`, `"shortTerm":`, `"spectrum":`} {
 		if !strings.Contains(string(raw), key) {
-			t.Errorf("clé %s absente de %s", key, raw)
+			t.Errorf("key %s missing from %s", key, raw)
 		}
 	}
 }
 
-// Le flux se termine quand le client part, et le serveur peut s'arrêter ensuite sans attendre.
+// The stream ends when the client leaves, and the server can then stop without waiting.
 func TestMetersStreamStopsWhenTheClientLeaves(t *testing.T) {
 	withFastMeters(t)
 	f := &meteredFake{ok: true, frames: []MeterFrame{frame(-6, nil)}}
@@ -111,22 +111,22 @@ func TestMetersStreamStopsWhenTheClientLeaves(t *testing.T) {
 	}
 	readEvents(t, resp, 2)
 	resp.Body.Close()
-	time.Sleep(50 * time.Millisecond) // le temps que le serveur voie la déconnexion
+	time.Sleep(50 * time.Millisecond) // time for the server to see the disconnection
 	before := f.calls.Load()
 	time.Sleep(60 * time.Millisecond)
 	if after := f.calls.Load(); after > before+1 {
-		t.Errorf("le serveur continue de mesurer après le départ du client (%d appels de plus)", after-before)
+		t.Errorf("the server keeps measuring after the client left (%d more calls)", after-before)
 	}
 	done := make(chan struct{})
 	go func() { srv.Close(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
-		t.Fatal("le serveur ne s'arrête pas : un flux d'événements est resté ouvert")
+		t.Fatal("the server does not stop: an event stream stayed open")
 	}
 }
 
-// Sans mesure disponible, aucun événement ; un backend qui ne mesure pas n'a pas de route.
+// Without an available measurement, no event; a backend that does not measure has no route.
 func TestMetersAbsent(t *testing.T) {
 	withFastMeters(t)
 	idle := &meteredFake{ok: false}
@@ -138,7 +138,7 @@ func TestMetersAbsent(t *testing.T) {
 	}
 	time.Sleep(60 * time.Millisecond)
 	if idle.calls.Load() < 3 {
-		t.Errorf("le flux doit interroger le backend à chaque image (%d appels)", idle.calls.Load())
+		t.Errorf("the stream must query the backend at each frame (%d calls)", idle.calls.Load())
 	}
 	resp.Body.Close()
 
@@ -150,11 +150,11 @@ func TestMetersAbsent(t *testing.T) {
 	}
 	r2.Body.Close()
 	if r2.StatusCode != 404 {
-		t.Errorf("backend sans mesure : %d, attendu 404", r2.StatusCode)
+		t.Errorf("backend without measurement: %d, want 404", r2.StatusCode)
 	}
 }
 
-// Une valeur non finie (qui ne s'écrit pas en JSON) fait sauter l'image, pas couper le flux.
+// A non-finite value (which cannot be written as JSON) makes the frame be skipped, not the stream cut.
 func TestMetersSkipsNonFiniteFrames(t *testing.T) {
 	withFastMeters(t)
 	bad := frame(-6, nil)
@@ -169,17 +169,17 @@ func TestMetersSkipsNonFiniteFrames(t *testing.T) {
 	defer resp.Body.Close()
 	for _, e := range readEvents(t, resp, 3) {
 		if e.In.PeakDB[0] != -9 {
-			t.Errorf("seules les images valables doivent passer : %v", e.In.PeakDB)
+			t.Errorf("only valid frames must pass: %v", e.In.PeakDB)
 		}
 	}
 }
 
-// La même protection d'origine que le reste du panneau.
+// The same origin protection as the rest of the panel.
 func TestMetersRefusesForeignOrigin(t *testing.T) {
 	h := Handler(&meteredFake{ok: true, frames: []MeterFrame{frame(-6, nil)}})
 	rec := do(h, "GET", "/api/meters", "", map[string]string{"Origin": "http://evil.example"})
 	if rec.Code != 403 {
-		t.Errorf("origine étrangère : %d", rec.Code)
+		t.Errorf("foreign origin: %d", rec.Code)
 	}
 }
 
@@ -191,10 +191,10 @@ func TestSchemaCarriesMeterFreqs(t *testing.T) {
 	if err := json.Unmarshal(do(h, "GET", "/api/schema", "", nil).Body.Bytes(), &sc); err != nil || len(sc.MeterFreqs) != 3 || sc.MeterFreqs[1] != 500 {
 		t.Errorf("%v %v", err, sc.MeterFreqs)
 	}
-	// sans mesure : le champ n'existe pas (la page cache alors les vumètres)
+	// without measurement: the field does not exist (the page then hides the meters)
 	body := do(Handler(&fake{}), "GET", "/api/schema", "", nil).Body.String()
 	if strings.Contains(body, "meterFreqs") {
-		t.Error("meterFreqs ne doit pas figurer dans le schéma d'un backend qui ne mesure pas")
+		t.Error("meterFreqs must not appear in the schema of a backend that does not measure")
 	}
 }
 

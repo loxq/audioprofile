@@ -13,14 +13,14 @@ import (
 	"time"
 )
 
-// opener ouvre un morceau et renvoie son PCM s16le entrelacé, au format du flux. C'est l'autre point d'entrée de votre
-// programme : si vous décodez déjà vos mp3 (en Go, avec une bibliothèque), renvoyez ce que votre décodeur produit.
-// Close doit libérer le décodeur ; son erreur signale un décodage qui a mal fini.
+// opener opens a track and returns its interleaved s16le PCM, in the format of the stream. It is the other entry point of your
+// program: if you already decode your mp3s (in Go, with a library), return what your decoder produces.
+// Close must release the decoder; its error reports a decoding that ended badly.
 type opener func(ctx context.Context, path string) (io.ReadCloser, error)
 
-// ffmpegOpener décode avec ffmpeg : un processus par morceau, le PCM sur sa sortie standard. L'ouverture attend les
-// premiers octets : un fichier absent ou illisible est refusé ici, avec le message de ffmpeg, avant que le morceau soit
-// annoncé ou que son profil soit appliqué.
+// ffmpegOpener decodes with ffmpeg: one process per track, the PCM on its standard output. Opening waits for the
+// first bytes: a missing or unreadable file is refused here, with ffmpeg's message, before the track is
+// announced or its profile is applied.
 func ffmpegOpener(ffmpeg string, rate, channels int) opener {
 	return func(ctx context.Context, path string) (io.ReadCloser, error) {
 		cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
@@ -40,7 +40,7 @@ func ffmpegOpener(ffmpeg string, rate, channels int) opener {
 			if msg := strings.TrimSpace(stderr.String()); msg != "" {
 				return nil, errors.New(msg)
 			}
-			return nil, fmt.Errorf("aucun son décodé : %w", err)
+			return nil, fmt.Errorf("no sound decoded: %w", err)
 		}
 		return d, nil
 	}
@@ -50,7 +50,7 @@ type decoder struct {
 	cmd *exec.Cmd
 	out io.ReadCloser
 	r   *bufio.Reader
-	eof bool // le décodeur a tout rendu : il se termine de lui-même
+	eof bool // the decoder returned everything: it ends by itself
 }
 
 func (d *decoder) Read(p []byte) (int, error) {
@@ -61,8 +61,8 @@ func (d *decoder) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Close libère le décodeur. Arrêté avant la fin (on passe au morceau suivant, ou la radio s'arrête), il est tué sans que
-// ce soit une erreur ; arrivé au bout, il rapporte un échec de décodage éventuel.
+// Close releases the decoder. Stopped before the end (we move on to the next track, or the radio stops), it is killed without
+// that being an error; having reached the end, it reports a possible decoding failure.
 func (d *decoder) Close() error {
 	d.out.Close()
 	if !d.eof && d.cmd.Process != nil {
@@ -73,11 +73,11 @@ func (d *decoder) Close() error {
 	return d.cmd.Wait()
 }
 
-// trackSource enchaîne les morceaux en un seul flux PCM continu : c'est ce qui permet à la chaîne de traitement de vivre
-// d'un morceau à l'autre (l'AGC, le compresseur et le limiteur gardent leur état, rien n'est vidé à chaque fin de fichier).
+// trackSource chains the tracks into a single continuous PCM stream: this is what lets the processing chain live
+// from one track to the next (the AGC, the compressor and the limiter keep their state, nothing is flushed at each end of file).
 //
-// Un morceau qui ne s'ouvre pas, ou dont le décodage échoue, est signalé et sauté : une radio ne s'arrête pas pour un
-// fichier cassé. onTrack est appelé quand le premier octet d'un morceau va être lu.
+// A track that does not open, or whose decoding fails, is reported and skipped: a radio does not stop for a
+// broken file. onTrack is called when the first byte of a track is about to be read.
 type trackSource struct {
 	ctx       context.Context
 	sched     scheduler
@@ -88,8 +88,8 @@ type trackSource struct {
 
 	cur     io.ReadCloser
 	curName string
-	carry   []byte // octets lus qui ne forment pas encore une trame entière
-	ready   []byte // trames entières prêtes à être rendues
+	carry   []byte // bytes read that do not yet form a whole frame
+	ready   []byte // whole frames ready to be returned
 }
 
 func (s *trackSource) Read(p []byte) (int, error) {
@@ -109,9 +109,9 @@ func (s *trackSource) Read(p []byte) (int, error) {
 		whole := len(s.carry) - len(s.carry)%s.frameSize
 		s.ready = append(s.ready, s.carry[:whole]...)
 		s.carry = append(s.carry[:0], s.carry[whole:]...)
-		if err != nil { // fin du morceau (io.EOF) ou erreur de lecture : une trame incomplète finale est ignorée
+		if err != nil { // end of the track (io.EOF) or read error: a final incomplete frame is ignored
 			if cerr := s.cur.Close(); cerr != nil && s.ctx.Err() == nil {
-				s.logf("décodage de %s : %v", s.curName, cerr)
+				s.logf("decoding %s: %v", s.curName, cerr)
 			}
 			s.cur, s.carry = nil, s.carry[:0]
 		}
@@ -121,7 +121,7 @@ func (s *trackSource) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// openNext ouvre le prochain morceau jouable. Il renvoie io.EOF quand il n'y en a plus.
+// openNext opens the next playable track. It returns io.EOF when there are none left.
 func (s *trackSource) openNext() error {
 	for {
 		t, ok := s.sched.Next(s.ctx)
@@ -130,7 +130,7 @@ func (s *trackSource) openNext() error {
 		}
 		rc, err := s.open(s.ctx, t.Path)
 		if err != nil {
-			s.logf("morceau ignoré (%s) : %v", t.Path, err)
+			s.logf("track skipped (%s): %v", t.Path, err)
 			continue
 		}
 		s.cur, s.curName = rc, t.Path
@@ -141,9 +141,9 @@ func (s *trackSource) openNext() error {
 	}
 }
 
-// pacedReader livre r à la vitesse du temps réel (fois speed) : une radio émet au rythme de la musique, pas au rythme du
-// disque. Il s'arrête (io.EOF) quand ctx est annulé. Si la livraison a pris plus d'une seconde de retard (le
-// décodeur a calé), il repart de l'instant présent au lieu de rattraper d'un coup.
+// pacedReader delivers r at real-time speed (times speed): a radio broadcasts at the pace of the music, not at the pace of the
+// disk. It stops (io.EOF) when ctx is cancelled. If delivery has fallen more than a second behind (the
+// decoder stalled), it restarts from the present instant instead of catching up all at once.
 type pacedReader struct {
 	ctx         context.Context
 	r           io.Reader
@@ -159,14 +159,14 @@ func newPacedReader(ctx context.Context, r io.Reader, rate, channels int, speed 
 }
 
 func (p *pacedReader) Read(b []byte) (int, error) {
-	if p.ctx.Err() != nil { // sinon, quand l'échéance est déjà passée, select peut choisir l'autre branche à chaque fois
+	if p.ctx.Err() != nil { // otherwise, when the deadline has already passed, select may pick the other branch every time
 		return 0, io.EOF
 	}
 	now := time.Now()
 	if p.start.IsZero() {
 		p.start = now
 	}
-	frame := 4 // borne basse : une trame stéréo s16le
+	frame := 4 // lower bound: one stereo s16le frame
 	max := int(p.bytesPerSec * paceChunk.Seconds())
 	max -= max % frame
 	if max < frame {
@@ -179,13 +179,13 @@ func (p *pacedReader) Read(b []byte) (int, error) {
 	p.sent += int64(n)
 	due := p.start.Add(time.Duration(float64(p.sent) / p.bytesPerSec * float64(time.Second)))
 	if late := now.Sub(due); late > time.Second {
-		p.start = p.start.Add(late) // on ne rattrape pas : le direct ne revient pas en arrière
+		p.start = p.start.Add(late) // we do not catch up: live does not go backwards
 		due = now
 	}
 	select {
 	case <-time.After(time.Until(due)):
 	case <-p.ctx.Done():
-		return 0, io.EOF // sans les octets lus : io.ReadFull ignorerait l'erreur si le bloc est complet
+		return 0, io.EOF // without the bytes read: io.ReadFull would ignore the error if the block is complete
 	}
 	return n, err
 }

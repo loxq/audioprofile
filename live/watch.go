@@ -11,7 +11,7 @@ import (
 	"github.com/loxq/audioprofile/config"
 )
 
-// DefaultWatchInterval est l'intervalle entre deux regards sur le fichier.
+// DefaultWatchInterval is the interval between two looks at the file.
 const DefaultWatchInterval = 250 * time.Millisecond
 
 type fileKey struct {
@@ -27,13 +27,13 @@ func statKey(path string) (fileKey, error) {
 	return fileKey{st.ModTime(), st.Size()}, nil
 }
 
-// watchConfig surveille le fichier de configuration jusqu'à la fermeture de stop. Quand il change, il le
-// relit et appelle apply avec la nouvelle configuration ; une erreur (YAML invalide, valeur hors bornes, profil
-// disparu) est signalée par logf et laisse les réglages précédents en place.
+// watchConfig watches the configuration file until stop is closed. When it changes, it
+// rereads it and calls apply with the new configuration; an error (invalid YAML, out-of-bounds value, profile
+// gone) is reported through logf and leaves the previous settings in place.
 //
-// Un éditeur écrit parfois en deux temps (fichier vidé, puis rempli) : on n'agit que lorsque le fichier est resté
-// identique pendant un intervalle entier. Un contenu déjà vu, valide ou non, n'est pas rechargé deux fois, et un
-// fichier qui disparaît un instant (enregistrement par renommage) est simplement attendu.
+// An editor sometimes writes in two steps (file emptied, then filled): we only act once the file has stayed
+// identical for a whole interval. Content already seen, valid or not, is not reloaded twice, and a
+// file that disappears for a moment (save by rename) is simply waited for.
 func watchConfig(path string, last []byte, interval time.Duration, stop <-chan struct{}, apply func(*config.Config) error, logf func(format string, args ...any)) {
 	seen, _ := statKey(path)
 	dirty := false
@@ -67,31 +67,31 @@ func watchConfig(path string, last []byte, interval time.Duration, stop <-chan s
 			err = apply(cfg)
 		}
 		if err != nil {
-			logf("config %s : %v (réglages précédents conservés)", path, err)
+			logf("config %s: %v (previous settings kept)", path, err)
 			continue
 		}
-		logf("config %s : rechargé", path)
+		logf("config %s: reloaded", path)
 	}
 }
 
-// WatchOptions règle Watch.
+// WatchOptions configures Watch.
 type WatchOptions struct {
-	Interval time.Duration                    // intervalle entre deux regards ; <= 0 : DefaultWatchInterval
-	Logf     func(format string, args ...any) // reçoit « rechargé » et les erreurs de rechargement ; nil : rien
+	Interval time.Duration                    // interval between two looks; <= 0: DefaultWatchInterval
+	Logf     func(format string, args ...any) // receives "reloaded" and reload errors; nil: nothing
 }
 
-// Watch surveille le fichier de réglages et, quand il change, reconstruit la chaîne de p avec la nouvelle configuration
-// et la passe à sw (Switcher.Swap) : le changement s'entend sans clic. Un fichier invalide ou refusé est signalé par
-// Logf et laisse les réglages précédents en place.
+// Watch watches the settings file and, when it changes, rebuilds the chain of p with the new configuration
+// and passes it to sw (Switcher.Swap): the change is heard without a click. An invalid or refused file is reported through
+// Logf and leaves the previous settings in place.
 //
-// La surveillance attend que le fichier soit resté identique pendant un intervalle entier (un éditeur écrit parfois
-// en deux temps) et ne recharge pas deux fois le même contenu. Watch lit le fichier une fois en entrant : une erreur
-// est renvoyée. Il renvoie la fonction qui arrête la surveillance et attend sa fin (sûre à appeler plusieurs fois) ;
-// après elle, Logf n'est plus appelé.
+// The watcher waits for the file to have stayed identical for a whole interval (an editor sometimes writes
+// in two steps) and does not reload the same content twice. Watch reads the file once on entry: an error
+// is returned. It returns the function that stops the watching and waits for it to finish (safe to call several times);
+// after it, Logf is no longer called.
 func Watch(path string, sw *audioprofile.Switcher, p Pipeline, o WatchOptions) (stop func(), err error) {
 	last, err := os.ReadFile(path)
 	if err != nil {
-		return nil, errors.New("watch : " + err.Error())
+		return nil, errors.New("watch: " + err.Error())
 	}
 	if o.Interval <= 0 {
 		o.Interval = DefaultWatchInterval

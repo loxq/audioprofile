@@ -20,43 +20,43 @@ import (
 	"github.com/loxq/audioprofile/panel"
 )
 
-// options règle la radio.
+// options configures the radio.
 type options struct {
-	playlist string // fichier de la liste de morceaux (voir parsePlaylist)
-	output   string // où l'encodeur envoie le son : icecast://source:mdp@hote:8000/montage, ou un fichier
-	bitrate  string // débit mp3 de l'encodeur
-	rate     int    // fréquence d'échantillonnage du flux traité
-	channels int    // nombre de canaux du flux traité
+	playlist string // track list file (see parsePlaylist)
+	output   string // where the encoder sends the sound: icecast://source:pw@host:8000/mount, or a file
+	bitrate  string // mp3 bitrate of the encoder
+	rate     int    // sample rate of the processed stream
+	channels int    // number of channels of the processed stream
 
-	config    string   // fichier de réglages YAML (facultatif) : profils personnalisés
-	profile   string   // profil par défaut ; vide : pas de traitement
-	intensity float64  // intensité du profil
-	level     float64  // sonie des fichiers (LUFS), conservée par les profils ; 0 : non compensée
-	ceiling   float64  // plafond de sortie (dBFS), pour la marge avant l'encodage ; 0 : aucun plafond ajouté
-	fx        []string // effets après le profil, au format de fx.Parse
-	panel     string   // adresse du panneau de réglage (loopback) ; vide : pas de panneau
-	loop      bool     // repasser la liste quand elle est finie
+	config    string   // YAML settings file (optional): custom profiles
+	profile   string   // default profile; empty: no processing
+	intensity float64  // intensity of the profile
+	level     float64  // loudness of the files (LUFS), preserved by the profiles; 0: not compensated
+	ceiling   float64  // output ceiling (dBFS), for headroom before encoding; 0: no ceiling added
+	fx        []string // effects after the profile, in the format of fx.Parse
+	panel     string   // address of the tuning panel (loopback); empty: no panel
+	loop      bool     // replay the list when it is finished
 
-	ffmpeg        string // programme ffmpeg
-	iceName       string // nom de la station, annoncé par l'encodeur à Icecast
-	adminUser     string // administration d'Icecast : pour annoncer le titre en cours
-	adminPassword string // vide : pas d'annonce
+	ffmpeg        string // ffmpeg program
+	iceName       string // station name, announced by the encoder to Icecast
+	adminUser     string // Icecast administration: to announce the current title
+	adminPassword string // empty: no announcement
 	retry         time.Duration
-	announceEvery time.Duration // pause entre deux essais d'annonce du titre ; <= 0 : une demi-seconde
-	speed         float64       // 1 = temps réel ; plus : pour les tests
+	announceEvery time.Duration // pause between two attempts to announce the title; <= 0: half a second
+	speed         float64       // 1 = real time; more: for tests
 
-	hooks hooks // vos propres planificateur et décodeur, à la place de la liste et de ffmpeg
+	hooks hooks // your own scheduler and decoder, in place of the list and ffmpeg
 	logf  func(format string, args ...any)
 }
 
-// hooks sont les deux endroits où votre programme se branche : ce qu'on diffuse ensuite, et comment on le décode.
-// Un champ nul prend la valeur de l'exemple (la liste de -playlist, le décodeur ffmpeg).
+// hooks are the two places where your program plugs in: what is broadcast next, and how it is decoded.
+// A nil field takes the example's value (the -playlist list, the ffmpeg decoder).
 type hooks struct {
 	sched scheduler
 	open  opener
 }
 
-// radio est la chaîne en marche : planificateur → décodeur → traitement → encodeur → Icecast.
+// radio is the running chain: scheduler → decoder → processing → encoder → Icecast.
 type radio struct {
 	o        options
 	ctx      context.Context
@@ -64,8 +64,8 @@ type radio struct {
 	cfg      *config.Config
 	pl       live.Pipeline
 	sw       *audioprofile.Switcher
-	out      io.Reader   // le flux traité que lit l'encodeur : le Switcher, ou le Switcher mesuré
-	tuner    *live.Tuner // non nil si le panneau est ouvert
+	out      io.Reader   // the processed stream read by the encoder: the Switcher, or the measured Switcher
+	tuner    *live.Tuner // non-nil if the panel is open
 	admin    *adminClient
 	frame    int
 	done     chan struct{}
@@ -73,22 +73,22 @@ type radio struct {
 	wg       sync.WaitGroup
 	stopOnce sync.Once
 
-	PanelURL string // l'adresse du panneau (vide sans panneau)
+	PanelURL string // the address of the panel (empty without a panel)
 
 	mu      sync.Mutex
-	current string // profil en place
+	current string // profile in place
 
 	annMu  sync.Mutex
-	annSeq int // numéro de la dernière annonce : une annonce plus ancienne n'est plus retentée
+	annSeq int // number of the last announcement: an older announcement is no longer retried
 }
 
-// start monte toute la chaîne et la lance. Elle tourne jusqu'à Stop, ou jusqu'à la fin de la liste si elle ne boucle pas.
+// start builds the whole chain and starts it. It runs until Stop, or until the end of the list if it does not loop.
 func start(parent context.Context, o options) (*radio, error) {
 	if o.rate <= 0 || o.channels < 1 {
-		return nil, fmt.Errorf("-rate et -channels doivent être positifs (reçu %d et %d)", o.rate, o.channels)
+		return nil, fmt.Errorf("-rate and -channels must be positive (got %d and %d)", o.rate, o.channels)
 	}
 	if o.output == "" {
-		return nil, errors.New("-output est obligatoire (icecast://source:mot-de-passe@hote:8000/montage, ou un fichier .mp3)")
+		return nil, errors.New("-output is required (icecast://source:password@host:8000/mount, or an .mp3 file)")
 	}
 	if o.speed <= 0 {
 		o.speed = 1
@@ -103,10 +103,10 @@ func start(parent context.Context, o options) (*radio, error) {
 		o.ffmpeg = "ffmpeg"
 	}
 	if _, err := exec.LookPath(o.ffmpeg); err != nil {
-		return nil, fmt.Errorf("ffmpeg introuvable (%w) : il encode le flux traité", err)
+		return nil, fmt.Errorf("ffmpeg not found (%w): it encodes the processed stream", err)
 	}
 
-	// 1. ce qu'on diffuse : la liste (ou votre planificateur) et le décodeur
+	// 1. what is broadcast: the list (or your scheduler) and the decoder
 	sched, open := o.hooks.sched, o.hooks.open
 	if sched == nil {
 		f, err := os.Open(o.playlist)
@@ -116,7 +116,7 @@ func start(parent context.Context, o options) (*radio, error) {
 		tracks, err := parsePlaylist(f, filepath.Dir(o.playlist))
 		f.Close()
 		if err != nil {
-			return nil, fmt.Errorf("%s : %w", o.playlist, err)
+			return nil, fmt.Errorf("%s: %w", o.playlist, err)
 		}
 		sched = &playlistScheduler{tracks: tracks, loop: o.loop}
 	}
@@ -124,8 +124,8 @@ func start(parent context.Context, o options) (*radio, error) {
 		open = ffmpegOpener(o.ffmpeg, o.rate, o.channels)
 	}
 
-	// 2. le traitement : le profil par défaut, vérifié avant de démarrer
-	cfg, err := config.Load(o.config) // "" : les valeurs par défaut
+	// 2. the processing: the default profile, checked before starting
+	cfg, err := config.Load(o.config) // "": the default values
 	if err != nil {
 		return nil, err
 	}
@@ -138,11 +138,11 @@ func start(parent context.Context, o options) (*radio, error) {
 	ctx, cancel := context.WithCancel(parent)
 	r := &radio{o: o, ctx: ctx, cancel: cancel, cfg: cfg, pl: pl, frame: o.channels * 2, done: make(chan struct{}), current: o.profile}
 
-	// 3. la source : les morceaux enchaînés, livrés à la vitesse du temps réel, dans un Switcher qui permet de changer de
-	// profil sans clic (au changement d'émission, par exemple)
+	// 3. the source: the tracks chained together, delivered at real-time speed, in a Switcher that allows changing
+	// profile without a click (at a change of show, for example)
 	tracks := &trackSource{ctx: ctx, sched: sched, open: open, frameSize: r.frame, onTrack: r.trackStarted, logf: o.logf}
 	paced := newPacedReader(ctx, tracks, o.rate, o.channels, o.speed)
-	// avec le panneau, des mesures avant et après la chaîne : vumètres, sonie et spectre du flux qui part vers Icecast
+	// with the panel, measurements before and after the chain: VU meters, loudness and spectrum of the stream going to Icecast
 	var src io.Reader = paced
 	var meterIn, meterOut *audioprofile.Meter
 	if o.panel != "" {
@@ -150,12 +150,12 @@ func start(parent context.Context, o options) (*radio, error) {
 		src = meterIn.Wrap(paced)
 	}
 	r.sw = audioprofile.NewSwitcher(src, o.rate, o.channels, build)
-	r.out = r.sw // ce que lit l'encodeur
+	r.out = r.sw // what the encoder reads
 	if meterOut != nil {
 		r.out = meterOut.Wrap(r.sw)
 	}
 
-	// 4. l'outillage de réglage, à garder en développement
+	// 4. the tuning tools, to keep during development
 	if o.panel != "" {
 		if r.tuner, err = live.NewTuner(cfg, pl, r.sw); err != nil {
 			cancel()
@@ -168,10 +168,10 @@ func start(parent context.Context, o options) (*radio, error) {
 			return nil, err
 		}
 		r.PanelURL, r.stopPane = url, stop
-		o.logf("panneau de réglage : %s", url)
+		o.logf("tuning panel: %s", url)
 	}
 
-	// 5. l'annonce des titres
+	// 5. the announcement of titles
 	if target, ok := parseIcecastURL(o.output); ok && o.adminPassword != "" {
 		r.admin = newAdminClient(target, o.adminUser, o.adminPassword)
 	}
@@ -181,10 +181,10 @@ func start(parent context.Context, o options) (*radio, error) {
 	return r, nil
 }
 
-// Wait attend la fin de la diffusion : la liste est finie (sans boucle), ou Stop a été appelé.
+// Wait waits for the end of the broadcast: the list is finished (without a loop), or Stop was called.
 func (r *radio) Wait() { <-r.done }
 
-// Stop arrête tout et attend la fin des processus et des goroutines.
+// Stop stops everything and waits for the processes and goroutines to end.
 func (r *radio) Stop() {
 	r.stopOnce.Do(func() {
 		r.cancel()
@@ -195,30 +195,30 @@ func (r *radio) Stop() {
 	})
 }
 
-// trackStarted est appelé quand un morceau commence à entrer dans la chaîne : c'est ici que le planning agit sur le son
-// (profil) et sur l'affichage (titre).
+// trackStarted is called when a track starts entering the chain: this is where the schedule acts on the sound
+// (profile) and on the display (title).
 func (r *radio) trackStarted(t Track) {
-	r.o.logf("en cours : %s", t.Title)
+	r.o.logf("now playing: %s", t.Title)
 	profile := t.Profile
 	if profile == "" {
 		profile = r.o.profile
 	}
 	if err := r.applyProfile(profile); err != nil {
-		r.o.logf("profil %q ignoré, le précédent reste : %v", profile, err)
+		r.o.logf("profile %q ignored, the previous one stays: %v", profile, err)
 	}
 	if r.admin != nil {
 		r.announce(t.Title)
 	}
 }
 
-// Icecast ne connaît pas encore le point de montage quand le premier morceau démarre (l'encodeur n'est pas connecté) :
-// l'annonce échoue alors. On la retente un moment, tant qu'aucun titre plus récent n'a pris la place.
+// Icecast does not know the mount point yet when the first track starts (the encoder is not connected):
+// the announcement then fails. It is retried for a while, as long as no more recent title has taken its place.
 const (
 	announceAttempts = 20
 	announceEvery    = 500 * time.Millisecond
 )
 
-// announce annonce le titre en cours, hors du chemin du son : un échec n'interrompt jamais la diffusion.
+// announce announces the current title, off the sound path: a failure never interrupts the broadcast.
 func (r *radio) announce(title string) {
 	r.annMu.Lock()
 	r.annSeq++
@@ -248,13 +248,13 @@ func (r *radio) announce(title string) {
 				return
 			}
 		}
-		r.o.logf("titre %q non annoncé : %v", title, err)
+		r.o.logf("title %q not announced: %v", title, err)
 	}()
 }
 
-// applyProfile fait passer la chaîne au profil demandé, sans clic. Un profil identique à celui en place ne coûte rien.
-// Avec le panneau ouvert, le changement passe par lui pour qu'il reste cohérent : le planning l'emporte alors sur les
-// réglages faits à la main, à chaque changement de profil.
+// applyProfile switches the chain to the requested profile, without a click. A profile identical to the one in place costs nothing.
+// With the panel open, the change goes through it so that it stays consistent: the schedule then wins over the
+// manual settings, at each profile change.
 func (r *radio) applyProfile(name string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -287,9 +287,9 @@ func (r *radio) applyProfile(name string) error {
 	return nil
 }
 
-// ---------------------------------------------------------------- l'encodeur et Icecast
+// ---------------------------------------------------------------- the encoder and Icecast
 
-// encoderArgs est la ligne de commande de l'encodeur : du PCM sur l'entrée standard, du mp3 vers la sortie.
+// encoderArgs is the encoder's command line: PCM on standard input, mp3 to the output.
 func (o options) encoderArgs() []string {
 	args := []string{"-hide_banner", "-loglevel", "warning",
 		"-f", "s16le", "-ar", strconv.Itoa(o.rate), "-ac", strconv.Itoa(o.channels), "-i", "pipe:0",
@@ -303,21 +303,21 @@ func (o options) encoderArgs() []string {
 	return append(args, "-f", "mp3", o.output)
 }
 
-// run entretient l'encodeur : s'il s'arrête (Icecast redémarré, réseau coupé), il le relance après une pause, et la
-// diffusion reprend là où en est la playlist, comme une radio en direct (le son de la coupure est perdu).
+// run keeps the encoder going: if it stops (Icecast restarted, network cut), it restarts it after a pause, and the
+// broadcast resumes where the playlist is, like a live radio (the sound of the outage is lost).
 func (r *radio) run() {
 	for r.ctx.Err() == nil {
 		finished, err := r.encodeOnce()
 		if finished {
 			if err != nil {
-				r.o.logf("encodeur : %v", err)
+				r.o.logf("encoder: %v", err)
 			}
 			return
 		}
 		if r.ctx.Err() != nil {
 			return
 		}
-		r.o.logf("encodeur arrêté (%v) : nouvel essai dans %v", err, r.o.retry)
+		r.o.logf("encoder stopped (%v): trying again in %v", err, r.o.retry)
 		select {
 		case <-time.After(r.o.retry):
 		case <-r.ctx.Done():
@@ -325,8 +325,8 @@ func (r *radio) run() {
 	}
 }
 
-// encodeOnce lance l'encodeur et lui envoie le flux traité. finished est vrai quand le flux est terminé (fin de la
-// liste) : l'encodeur a alors tout reçu et se termine de lui-même.
+// encodeOnce starts the encoder and sends it the processed stream. finished is true when the stream is over (end of the
+// list): the encoder has then received everything and ends by itself.
 func (r *radio) encodeOnce() (finished bool, err error) {
 	cmd := exec.CommandContext(r.ctx, r.o.ffmpeg, r.o.encoderArgs()...)
 	stdin, err := cmd.StdinPipe()
@@ -334,14 +334,14 @@ func (r *radio) encodeOnce() (finished bool, err error) {
 		return false, err
 	}
 	var stderr bytes.Buffer
-	cmd.Stderr = &lineLogger{logf: r.o.logf, prefix: "ffmpeg : ", buf: &stderr}
+	cmd.Stderr = &lineLogger{logf: r.o.logf, prefix: "ffmpeg: ", buf: &stderr}
 	if err := cmd.Start(); err != nil {
 		return false, err
 	}
-	_, copyErr := io.Copy(stdin, r.out) // le flux traité, au rythme du temps réel
+	_, copyErr := io.Copy(stdin, r.out) // the processed stream, at real-time pace
 	stdin.Close()
 	waitErr := cmd.Wait()
-	if copyErr == nil { // le Switcher est arrivé à sa fin
+	if copyErr == nil { // the Switcher reached its end
 		return true, waitErr
 	}
 	if waitErr != nil {
@@ -350,7 +350,7 @@ func (r *radio) encodeOnce() (finished bool, err error) {
 	return false, copyErr
 }
 
-// lineLogger transmet à logf chaque ligne écrite (la sortie d'erreur de ffmpeg).
+// lineLogger passes each written line (ffmpeg's error output) to logf.
 type lineLogger struct {
 	logf   func(string, ...any)
 	prefix string

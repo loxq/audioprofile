@@ -9,7 +9,7 @@ import (
 	"testing/iotest"
 )
 
-// stereoPCM génère n trames stéréo : fl et fr donnent chaque canal (échelle int16).
+// stereoPCM generates n stereo frames: fl and fr give each channel (int16 scale).
 func stereoPCM(n int, fl, fr func(i int) float64) []byte {
 	buf := new(bytes.Buffer)
 	for i := 0; i < n; i++ {
@@ -23,7 +23,7 @@ func sineFn(freq, amp float64, fs int) func(int) float64 {
 	return func(i int) float64 { return amp * math.Sin(2*math.Pi*freq*float64(i)/float64(fs)) }
 }
 
-// channel extrait un canal d'un flux stéréo.
+// channel extracts a channel of a stereo stream.
 func channel(b []byte, ch int) []int16 {
 	out := make([]int16, len(b)/4)
 	for i := range out {
@@ -32,7 +32,7 @@ func channel(b []byte, ch int) []int16 {
 	return out
 }
 
-// midSide renvoie l'amplitude (Goertzel, 2e moitié) du milieu et du côté à freq.
+// midSide returns the amplitude (Goertzel, 2nd half) of the mid and the side at freq.
 func midSide(t *testing.T, b []byte, freq float64, fs int) (mid, side float64) {
 	t.Helper()
 	l, r := channel(b, 0), channel(b, 1)
@@ -53,8 +53,8 @@ func widen(t *testing.T, in []byte, ch int, width float64) []byte {
 	return out
 }
 
-// Un son à moitié à gauche (milieu et côté égaux) : l'élargissement double le
-// côté et laisse le milieu intact.
+// A sound half on the left (equal mid and side): the widening doubles the
+// side and leaves the mid intact.
 func TestStereoWidthScalesSideNotMid(t *testing.T) {
 	const fs = 44100
 	in := stereoPCM(fs, sineFn(2000, 8000, fs), sineFn(2000, 4000, fs)) // M = 6000, S = 2000
@@ -62,32 +62,32 @@ func TestStereoWidthScalesSideNotMid(t *testing.T) {
 	for _, width := range []float64{0.5, 1.5, 2} {
 		out := widen(t, in, 2, width)
 		if len(out) != len(in) {
-			t.Fatalf("longueur %d, attendu %d", len(out), len(in))
+			t.Fatalf("length %d, want %d", len(out), len(in))
 		}
 		m, s := midSide(t, out, 2000, fs)
 		if math.Abs(m/m0-1) > 0.01 {
-			t.Errorf("largeur %g : le milieu a changé (×%.3f)", width, m/m0)
+			t.Errorf("width %g: the mid changed (×%.3f)", width, m/m0)
 		}
 		if math.Abs(s/s0/width-1) > 0.03 {
-			t.Errorf("largeur %g : côté ×%.3f, attendu ×%g", width, s/s0, width)
+			t.Errorf("width %g: side ×%.3f, want ×%g", width, s/s0, width)
 		}
 	}
 }
 
-// Les basses restent au centre : le côté à 60 Hz bouge à peine (< 1,5 dB),
-// alors que le même côté à 2 kHz est doublé.
+// The bass stays centered: the side at 60 Hz barely moves (< 1.5 dB),
+// while the same side at 2 kHz is doubled.
 func TestStereoWidthKeepsBassCentred(t *testing.T) {
 	const fs = 44100
-	in := stereoPCM(fs, sineFn(60, 6000, fs), func(i int) float64 { return -sineFn(60, 6000, fs)(i) }) // côté pur
+	in := stereoPCM(fs, sineFn(60, 6000, fs), func(i int) float64 { return -sineFn(60, 6000, fs)(i) }) // pure side
 	_, s0 := midSide(t, in, 60, fs)
 	_, s := midSide(t, widen(t, in, 2, 2), 60, fs)
 	if d := math.Abs(20 * math.Log10(s/s0)); d > 1.5 {
-		t.Errorf("côté à 60 Hz modifié de %.2f dB, attendu < 1,5 dB", d)
+		t.Errorf("side at 60 Hz modified by %.2f dB, want < 1.5 dB", d)
 	}
 }
 
-// Compatibilité mono : G + D est conservé, à l'arrondi près (1 LSB), quelle que
-// soit la largeur, sur un signal faux-stéréo non trivial.
+// Mono compatibility: L + R is preserved, to within rounding (1 LSB), whatever
+// the width, on a non-trivial fake-stereo signal.
 func TestStereoWidthKeepsMonoSum(t *testing.T) {
 	const fs = 44100
 	fl := func(i int) float64 { return sineFn(220, 5000, fs)(i) + sineFn(3100, 3000, fs)(i) }
@@ -108,18 +108,18 @@ func TestStereoWidthKeepsMonoSum(t *testing.T) {
 			}
 		}
 		if worst > 1 {
-			t.Errorf("largeur %g : G+D modifié de %d LSB", width, worst)
+			t.Errorf("width %g: L+R modified by %d LSB", width, worst)
 		}
 	}
 }
 
-// Largeur 0 : au-dessus de 200 Hz, plus de côté.
+// Width 0: above 200 Hz, no more side.
 func TestStereoWidthZeroIsMonoAboveCrossover(t *testing.T) {
 	const fs = 44100
-	in := stereoPCM(fs, sineFn(2000, 8000, fs), sineFn(2000, -8000, fs)) // côté pur
+	in := stereoPCM(fs, sineFn(2000, 8000, fs), sineFn(2000, -8000, fs)) // pure side
 	_, s := midSide(t, widen(t, in, 2, 0), 2000, fs)
-	if s > 20 { // < −64 dB par rapport à 8000
-		t.Errorf("côté résiduel %.1f à 2 kHz", s)
+	if s > 20 { // < −64 dB relative to 8000
+		t.Errorf("residual side %.1f at 2 kHz", s)
 	}
 }
 
@@ -131,10 +131,10 @@ func TestStereoWidthIdentity(t *testing.T) {
 		ch    int
 		width float64
 	}{
-		"largeur 1":    {stereo, 2, 1},
-		"largeur NaN":  {stereo, 2, math.NaN()},
-		"mono":         {tone(300, 8000, fs, 4000), 1, 2},
-		"trois canaux": {append(append([]byte{}, stereo...), stereo[:len(stereo)/2]...), 3, 2},
+		"width 1":        {stereo, 2, 1},
+		"NaN width":      {stereo, 2, math.NaN()},
+		"mono":           {tone(300, 8000, fs, 4000), 1, 2},
+		"three channels": {append(append([]byte{}, stereo...), stereo[:len(stereo)/2]...), 3, 2},
 	} {
 		in := tc.in
 		if tc.ch == 3 {
@@ -142,12 +142,12 @@ func TestStereoWidthIdentity(t *testing.T) {
 		}
 		out, err := io.ReadAll(StereoWidth(bytes.NewReader(in), fs, tc.ch, tc.width))
 		if err != nil || !bytes.Equal(in, out) {
-			t.Errorf("%s : le signal doit rester intact (err=%v)", name, err)
+			t.Errorf("%s: the signal must stay intact (err=%v)", name, err)
 		}
 	}
-	out, _ := io.ReadAll(StereoWidth(bytes.NewReader(stereo), 0, 2, 2)) // fréquence nulle
+	out, _ := io.ReadAll(StereoWidth(bytes.NewReader(stereo), 0, 2, 2)) // zero rate
 	if !bytes.Equal(stereo, out) {
-		t.Error("sampleRate 0 : le signal doit rester intact")
+		t.Error("sampleRate 0: the signal must stay intact")
 	}
 }
 
@@ -155,31 +155,31 @@ func TestStereoWidthClampsToMax(t *testing.T) {
 	const fs = 44100
 	in := stereoPCM(fs/2, sineFn(2000, 3000, fs), sineFn(2000, 1000, fs))
 	if !bytes.Equal(widen(t, in, 2, 50), widen(t, in, 2, MaxWidth)) {
-		t.Error("une largeur au-dessus de MaxWidth doit être ramenée à MaxWidth")
+		t.Error("a width above MaxWidth must be clamped to MaxWidth")
 	}
 }
 
-// Un signal fort élargi ne dépasse jamais la pleine échelle et arrondit les pics
-// sans les écrêter net.
+// A loud widened signal never exceeds full scale and rounds the peaks
+// without hard-clipping them.
 func TestStereoWidthNoHardClip(t *testing.T) {
 	const fs = 44100
-	// gauche seule, très forte : le côté élargi ajoute jusqu'à +100 % au pic
+	// left alone, very loud: the widened side adds up to +100% to the peak
 	in := stereoPCM(fs, sineFn(1000, 30000, fs), func(int) float64 { return 0 })
 	out := widen(t, in, 2, 3)
 	for _, v := range channel(out, 0) {
 		if v >= 32767 || v <= -32768 {
-			t.Fatalf("échantillon écrêté (%d)", v)
+			t.Fatalf("clipped sample (%d)", v)
 		}
 	}
 }
 
-// Lecture octet par octet : l'état de l'élargisseur est conservé d'un bloc à l'autre.
+// Byte-by-byte read: the state of the widener is kept from one block to the next.
 func TestStereoWidthStreaming(t *testing.T) {
 	const fs = 44100
 	in := stereoPCM(5000, sineFn(900, 7000, fs), sineFn(1300, 4000, fs))
 	want := widen(t, in, 2, 2)
 	got, err := io.ReadAll(iotest.OneByteReader(StereoWidth(bytes.NewReader(in), fs, 2, 2)))
 	if err != nil || !bytes.Equal(got, want) {
-		t.Errorf("la lecture fragmentée doit donner le même résultat (err=%v)", err)
+		t.Errorf("the fragmented read must give the same result (err=%v)", err)
 	}
 }

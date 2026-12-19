@@ -5,41 +5,41 @@ import (
 	"math"
 )
 
-// DeEsserSettings règle le de-esser.
+// DeEsserSettings configures the de-esser.
 type DeEsserSettings struct {
-	FreqHz      float64 // fréquence de séparation : tout ce qui est au-dessus est surveillé ; <= 0 → 5000
-	ThresholdDB float64 // seuil en dBFS, mesuré sur la bande haute, au-delà duquel elle est réduite
-	Ratio       float64 // rapport de compression de la bande haute (par exemple 4 = 4:1) ; <= 1 : sans effet
+	FreqHz      float64 // split frequency: everything above it is monitored; <= 0 → 5000
+	ThresholdDB float64 // threshold in dBFS, measured on the high band, beyond which it is reduced
+	Ratio       float64 // compression ratio of the high band (for example 4 = 4:1); <= 1: no effect
 }
 
 const (
 	defaultDeEsserHz = 5000.0
-	deEsserAttackMs  = 0.5  // les sifflantes démarrent d'un coup
-	deEsserReleaseMs = 40.0 // et ne durent qu'une centaine de millisecondes
+	deEsserAttackMs  = 0.5  // sibilants start all at once
+	deEsserReleaseMs = 40.0 // and only last about a hundred milliseconds
 	deEsserKneeDB    = 3.0
 )
 
-// DeEsser renvoie un flux PCM (s16le, entrelacé) dont les sifflantes (les « s » et les « ch » d'une
-// voix, vers 5 à 8 kHz) sont atténuées quand elles ressortent trop, sans toucher au reste du son.
+// DeEsser returns a PCM stream (s16le, interleaved) in which sibilants (the "s" and "ch" sounds of a
+// voice, around 5 to 8 kHz) are attenuated when they stand out too much, without touching the rest of the sound.
 //
-// Le spectre est coupé en deux à FreqHz par un filtre de Linkwitz-Riley d'ordre 4 (comme
-// MultibandCompressor, dont c'est un cas à deux bandes) : la bande basse passe intacte, la bande
-// haute traverse un compresseur à attaque rapide (0,5 ms) et relâchement de 40 ms. Tant que la
-// bande haute reste sous le seuil, elle n'est pas touchée.
+// The spectrum is split in two at FreqHz by a 4th-order Linkwitz-Riley filter (like
+// MultibandCompressor, of which this is a two-band case): the low band passes intact, the high
+// band goes through a compressor with fast attack (0.5 ms) and 40 ms release. As long as the
+// high band stays under the threshold, it is not touched.
 //
-// Limites : le seuil est **absolu** (en dBFS) : il dépend du niveau de l'enregistrement, et
-// il faut le régler pour chaque source. La bande haute contient tout ce qui dépasse FreqHz (les cymbales
-// comme les sifflantes) : une cymbale forte est donc atténuée aussi. La détection est liée (le même
-// gain pour tous les canaux). Même sous le seuil, le flux n'est pas rendu à l'identique : la somme des
-// deux bandes a un module plat à ±0,1 dB, mais sa phase tourne.
+// Limits: the threshold is **absolute** (in dBFS): it depends on the recording level, and
+// it must be set for each source. The high band contains everything above FreqHz (cymbals
+// as well as sibilants): a loud cymbal is therefore attenuated too. Detection is linked (the same
+// gain for all channels). Even under the threshold, the stream is not returned identical: the sum of the
+// two bands has a flat magnitude to ±0.1 dB, but its phase rotates.
 //
-// Le flux est renvoyé tel quel si Ratio <= 1, si sampleRate <= 0 ou si FreqHz est >= la fréquence
-// de Nyquist.
+// The stream is returned as is if Ratio <= 1, if sampleRate <= 0 or if FreqHz is >= the Nyquist
+// frequency.
 func DeEsser(src io.Reader, sampleRate, channels int, s DeEsserSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
 
-// stage construit l'étage du de-esser (nil s'il est sans effet).
+// stage builds the de-esser stage (nil if it has no effect).
 func (s DeEsserSettings) stage(fs float64, channels int) frameStage {
 	f := s.FreqHz
 	if f <= 0 {
@@ -51,7 +51,7 @@ func (s DeEsserSettings) stage(fs float64, channels int) frameStage {
 	m := newMultiband(fs, channels, &MultibandSettings{
 		Crossovers: []float64{f},
 		Bands: []CompressorSettings{
-			{}, // la bande basse n'est pas touchée
+			{}, // the low band is not touched
 			{ThresholdDB: s.ThresholdDB, Ratio: s.Ratio, AttackMs: deEsserAttackMs, ReleaseMs: deEsserReleaseMs, KneeDB: deEsserKneeDB},
 		},
 	})

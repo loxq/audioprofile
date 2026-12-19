@@ -5,13 +5,13 @@ import (
 	"math"
 )
 
-// GateSettings règle le gate (expandeur descendant).
+// GateSettings configures the gate (downward expander).
 type GateSettings struct {
-	ThresholdDB float64 // seuil en dBFS : en dessous, le signal est réduit
-	Ratio       float64 // rapport d'expansion : 2 = expandeur doux, 100 = gate franc ; <= 1 : sans effet
-	RangeDB     float64 // réduction maximale en dB (positive) ; <= 0 → 40
-	AttackMs    float64 // temps d'ouverture quand le niveau remonte, en ms ; <= 0 → 2
-	ReleaseMs   float64 // temps de fermeture quand le niveau retombe, en ms ; <= 0 → 100
+	ThresholdDB float64 // threshold in dBFS: below it, the signal is reduced
+	Ratio       float64 // expansion ratio: 2 = soft expander, 100 = hard gate; <= 1: no effect
+	RangeDB     float64 // maximum reduction in dB (positive); <= 0 → 40
+	AttackMs    float64 // opening time when the level rises, in ms; <= 0 → 2
+	ReleaseMs   float64 // closing time when the level falls, in ms; <= 0 → 100
 }
 
 const (
@@ -20,31 +20,31 @@ const (
 	defaultGateReleaseMs = 100.0
 	maxGateRangeDB       = 90.0
 	gateKneeDB           = 6.0
-	gateDetectAttackMs   = 0.2  // détecteur : suit le niveau de près quand il monte
-	gateDetectReleaseMs  = 30.0 // … et retombe en 30 ms, pour ne pas hacher les basses fréquences
+	gateDetectAttackMs   = 0.2  // detector: follows the level closely when it rises
+	gateDetectReleaseMs  = 30.0 // … and falls in 30 ms, so as not to chop up low frequencies
 )
 
-// Gate renvoie un flux PCM (s16le, entrelacé) dont les passages faibles sont réduits (expandeur
-// descendant, ou gate avec un rapport élevé) : le bruit de fond entre les phrases, le souffle
-// entre les notes. C'est l'inverse d'un compresseur : au-dessus du seuil rien ne change, en dessous
-// le niveau chute Ratio fois plus vite qu'il ne baisse à l'entrée. Avec Ratio = 2, un passage 10 dB
-// sous le seuil sort 20 dB sous le seuil (réduit de 10 dB) ; avec un rapport de 100, il est
-// réduit de RangeDB (le gate).
+// Gate returns a PCM stream (s16le, interleaved) in which quiet passages are reduced (downward
+// expander, or gate with a high ratio): background noise between phrases, hiss
+// between notes. It is the inverse of a compressor: above the threshold nothing changes, below it
+// the level drops Ratio times faster than it falls at the input. With Ratio = 2, a passage 10 dB
+// below the threshold comes out 20 dB below the threshold (reduced by 10 dB); with a ratio of 100, it is
+// reduced by RangeDB (the gate).
 //
-// Le niveau est détecté sur le canal le plus fort (le même gain s'applique à tous les canaux : l'image
-// stéréo ne bouge pas), avec un détecteur de crête qui monte en 0,2 ms et retombe en 30 ms. La courbe a un genou
-// de 6 dB. La réduction, plafonnée à RangeDB, est lissée : l'ouverture suit AttackMs, la fermeture ReleaseMs.
+// The level is detected on the loudest channel (the same gain applies to all channels: the stereo
+// image does not move), with a peak detector that rises in 0.2 ms and falls in 30 ms. The curve has a 6 dB
+// knee. The reduction, capped at RangeDB, is smoothed: opening follows AttackMs, closing ReleaseMs.
 //
-// Il n'y a pas d'anticipation : le tout début d'un son qui sort du silence peut être atténué pendant AttackMs. Un
-// signal stable au-dessus du seuil n'est pas touché, et le silence reste exactement du silence.
+// There is no look-ahead: the very start of a sound coming out of silence may be attenuated for AttackMs. A
+// stable signal above the threshold is not touched, and silence stays exactly silence.
 //
-// Sans effet (flux identique) si Ratio <= 1 ou NaN, ou si sampleRate <= 0. RangeDB, AttackMs et ReleaseMs
-// sont ramenés dans leurs bornes ; un seuil NaN rend le flux tel quel.
+// No effect (identical stream) if Ratio <= 1 or NaN, or if sampleRate <= 0. RangeDB, AttackMs and ReleaseMs
+// are clamped to their bounds; a NaN threshold returns the stream as is.
 func Gate(src io.Reader, sampleRate, channels int, s GateSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
 
-// stage construit l'étage du gate (nil s'il est sans effet).
+// stage builds the gate stage (nil if it has no effect).
 func (s GateSettings) stage(fs float64, channels int) frameStage {
 	if !(s.Ratio > 1) || math.IsNaN(s.ThresholdDB) || math.IsNaN(s.RangeDB) || math.IsNaN(s.AttackMs) || math.IsNaN(s.ReleaseMs) || fs <= 0 || channels < 1 {
 		return nil
@@ -69,12 +69,12 @@ func (s GateSettings) stage(fs float64, channels int) frameStage {
 
 type gate struct {
 	thresh, ratio, rng float64
-	ca, cr, da, dr     float64 // lissage du gain (ouverture, fermeture) et du détecteur (montée, descente)
-	env                float64 // niveau détecté (échelle int16)
-	gr                 float64 // réduction lissée (dB, <= 0)
+	ca, cr, da, dr     float64 // smoothing of the gain (opening, closing) and of the detector (rise, fall)
+	env                float64 // detected level (int16 scale)
+	gr                 float64 // smoothed reduction (dB, <= 0)
 }
 
-// reduction renvoie la réduction statique (dB, <= 0) pour un niveau lvl (dBFS).
+// reduction returns the static reduction (dB, <= 0) for a level lvl (dBFS).
 func (g *gate) reduction(lvl float64) float64 {
 	over := lvl - g.thresh
 	slope := g.ratio - 1
@@ -84,7 +84,7 @@ func (g *gate) reduction(lvl float64) float64 {
 		return 0
 	case over <= -gateKneeDB/2:
 		r = slope * over
-	default: // genou : raccord quadratique avec la droite
+	default: // knee: quadratic blend with the line
 		d := over - gateKneeDB/2
 		r = -slope * d * d / (2 * gateKneeDB)
 	}
@@ -106,9 +106,9 @@ func (g *gate) apply(frame []float64) {
 		lvl = math.Max(silenceDB, 20*math.Log10(g.env/32768))
 	}
 	target := g.reduction(lvl)
-	if target > g.gr { // le niveau remonte : le gate s'ouvre
+	if target > g.gr { // the level rises: the gate opens
 		g.gr = g.ca*g.gr + (1-g.ca)*target
-	} else { // le niveau retombe : le gate se ferme
+	} else { // the level falls: the gate closes
 		g.gr = g.cr*g.gr + (1-g.cr)*target
 	}
 	if g.gr > -1e-9 {

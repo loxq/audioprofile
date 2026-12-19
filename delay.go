@@ -5,13 +5,13 @@ import (
 	"math"
 )
 
-// DelaySettings règle le delay (écho).
+// DelaySettings configures the delay (echo).
 type DelaySettings struct {
-	TimeMs    float64 // durée entre deux échos, de 1 à 2000 ms
-	Feedback  float64 // part réinjectée à chaque écho, de 0 (un seul écho) à 0,95 ; l'écho k a l'amplitude Feedback^(k−1)
-	Mix       float64 // niveau des échos par rapport au signal sec, de 0 (sans effet) à 1
-	DampingHz float64 // passe-bas dans la boucle : chaque écho est plus sombre que le précédent ; <= 0 : aucun
-	PingPong  bool    // stéréo : les échos rebondissent entre gauche (premier écho) et droite
+	TimeMs    float64 // time between two echoes, from 1 to 2000 ms
+	Feedback  float64 // share fed back at each echo, from 0 (a single echo) to 0.95; echo k has amplitude Feedback^(k−1)
+	Mix       float64 // level of the echoes relative to the dry signal, from 0 (no effect) to 1
+	DampingHz float64 // low-pass in the loop: each echo is darker than the previous one; <= 0: none
+	PingPong  bool    // stereo: echoes bounce between left (first echo) and right
 }
 
 const (
@@ -19,30 +19,30 @@ const (
 	maxDelayFeedback = 0.95
 )
 
-// Delay renvoie un flux PCM (s16le, entrelacé) auquel des échos sont ajoutés : sortie = sec + Mix × échos.
-// Le sec n'est ni retardé ni atténué.
+// Delay returns a PCM stream (s16le, interleaved) to which echoes are added: output = dry + Mix × echoes.
+// The dry signal is neither delayed nor attenuated.
 //
-// Chaque canal a sa propre ligne à retard de TimeMs, avec une rétroaction de Feedback : la voix de
-// gauche garde ses échos à gauche, celle de droite à droite. L'écho k arrive à k × TimeMs avec une
-// amplitude de Mix × Feedback^(k−1) (la durée de la queue est de l'ordre de TimeMs × 6,9 / −ln(Feedback)
-// pour −60 dB). DampingHz place un passe-bas du premier ordre dans la boucle : les échos successifs
-// perdent leurs aigus, comme dans un écho à bande.
+// Each channel has its own TimeMs delay line, with a Feedback of feedback: the left
+// voice keeps its echoes on the left, the right one on the right. Echo k arrives at k × TimeMs with an
+// amplitude of Mix × Feedback^(k−1) (the tail duration is of the order of TimeMs × 6.9 / −ln(Feedback)
+// for −60 dB). DampingHz places a first-order low-pass in the loop: successive echoes
+// lose their treble, as in a tape echo.
 //
-// PingPong (stéréo seulement) fait rebondir les échos d'un côté à l'autre : l'entrée est la moyenne
-// des deux canaux, le premier écho sort à gauche, le deuxième à droite, le troisième à gauche, etc. L'image
-// stéréo d'origine n'est conservée que par le signal sec. Pour un autre nombre de canaux, PingPong est ignoré.
+// PingPong (stereo only) makes the echoes bounce from one side to the other: the input is the average
+// of the two channels, the first echo comes out on the left, the second on the right, the third on the left, etc. The original stereo
+// image is kept only by the dry signal. For any other number of channels, PingPong is ignored.
 //
-// **La queue est coupée à la fin du flux** : la sortie a exactement la longueur de l'entrée. Pour laisser les
-// derniers échos mourir, ajoutez du silence à la fin de l'entrée.
+// **The tail is cut at the end of the stream**: the output has exactly the length of the input. To let the
+// last echoes die out, add silence at the end of the input.
 //
-// Un plafond doux (genou à 0,8) arrondit les pics qui dépasseraient la pleine échelle. Les valeurs sont
-// ramenées dans leurs bornes (NaN compte pour 0). Si Mix est nul, ou si sampleRate <= 0, le flux est
-// renvoyé tel quel.
+// A soft ceiling (knee at 0.8) rounds the peaks that would exceed full scale. Values are
+// clamped to their bounds (NaN counts as 0). If Mix is zero, or if sampleRate <= 0, the stream is
+// returned as is.
 func Delay(src io.Reader, sampleRate, channels int, s DelaySettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
 
-// stage construit l'étage du delay (nil s'il est sans effet).
+// stage builds the delay stage (nil if it has no effect).
 func (s DelaySettings) stage(fs float64, channels int) frameStage {
 	clamp := func(v, lo, hi float64) float64 {
 		if math.IsNaN(v) {
@@ -74,8 +74,8 @@ func (s DelaySettings) stage(fs float64, channels int) frameStage {
 type delay struct {
 	mix, fb  float64
 	pingpong bool
-	buf      [][]float64 // une ligne à retard par canal
-	damp     []biquad    // passe-bas de la boucle, par canal (nil : aucun)
+	buf      [][]float64 // one delay line per channel
+	damp     []biquad    // loop low-pass, per channel (nil: none)
 	pos      int
 }
 
@@ -83,7 +83,7 @@ func (d *delay) apply(frame []float64) {
 	n := len(d.buf[0])
 	if d.pingpong {
 		out0, out1 := d.buf[0][d.pos], d.buf[1][d.pos]
-		fb0, fb1 := out1, out0 // les échos changent de côté
+		fb0, fb1 := out1, out0 // the echoes switch sides
 		if d.damp != nil {
 			fb0, fb1 = d.damp[0].process(fb0), d.damp[1].process(fb1)
 		}

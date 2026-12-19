@@ -5,24 +5,24 @@ import (
 	"math"
 )
 
-// TubeAmpSettings décrit un ampli à tubes simulé.
+// TubeAmpSettings describes a simulated tube amplifier.
 type TubeAmpSettings struct {
-	DriveDB float64 // gain total poussé dans les étages, réparti entre eux (0 = pas de saturation)
-	Stages  int     // étages à tube en cascade, de 1 à 4 ; <= 0 → 2
-	Bias    float64 // asymétrie β des tubes, de 0 (symétrique) à 1 ; ajoute des harmoniques paires, indépendante du drive
+	DriveDB float64 // total gain pushed into the stages, shared among them (0 = no saturation)
+	Stages  int     // cascaded tube stages, from 1 to 4; <= 0 → 2
+	Bias    float64 // asymmetry β of the tubes, from 0 (symmetric) to 1; adds even harmonics, independent of the drive
 
-	// Correcteur de timbre, appliqué après les étages (en dB, + = renforcé).
-	BassDB   float64 // basses : shelf à 100 Hz
-	MidDB    float64 // médiums : cloche à 650 Hz (Q = 0,8)
-	TrebleDB float64 // aigus : shelf à 4 kHz
+	// Tone control, applied after the stages (in dB, + = boosted).
+	BassDB   float64 // bass: shelf at 100 Hz
+	MidDB    float64 // mids: bell at 650 Hz (Q = 0.8)
+	TrebleDB float64 // treble: shelf at 4 kHz
 
-	// Cabinet active une simulation de baffle et de haut-parleur : coupe sous
-	// 80 Hz, bosse de résonance à 110 Hz, présence à 2,8 kHz, coupure des aigus
-	// vers 5 kHz. Sur un morceau complet, cela donne un son volontairement étouffé,
-	// « de radio » : à réserver à un usage créatif (ou à une guitare seule).
+	// Cabinet enables a simulation of a speaker cabinet: cut below
+	// 80 Hz, resonance bump at 110 Hz, presence at 2.8 kHz, treble roll-off
+	// around 5 kHz. On a full track, this gives a deliberately muffled,
+	// "radio" sound: to be reserved for creative use (or a solo guitar).
 	Cabinet bool
 
-	OutputDB float64 // gain de sortie final
+	OutputDB float64 // final output gain
 }
 
 const (
@@ -43,31 +43,31 @@ const (
 	cabLowPassHz  = 5000.0
 )
 
-// TubeAmp renvoie un flux PCM (s16le, entrelacé) passé dans un ampli à tubes
-// simulé : des étages de saturation asymétriques en cascade, puis un
-// correcteur de timbre et, en option, un baffle.
+// TubeAmp returns a PCM stream (s16le, interleaved) run through a simulated
+// tube amplifier: cascaded asymmetric saturation stages, then a
+// tone control and, optionally, a cabinet.
 //
-// Chaque étage utilise la saturation de type tube suréchantillonnée décrite
-// dans le README (courbe tanh asymétrique, suréchantillonnage ×4, plafond doux).
-// Entre deux étages, la phase est inversée, comme dans un vrai préampli, et un
-// filtre de couplage (30 Hz) retire la composante continue que l'asymétrie fait
-// apparaître. Le drive total est réparti à parts égales entre les étages.
+// Each stage uses the oversampled tube-type saturation described
+// in the README (asymmetric tanh curve, ×4 oversampling, soft ceiling).
+// Between two stages, the phase is inverted, as in a real preamp, and a
+// coupling filter (30 Hz) removes the DC component that the asymmetry
+// introduces. The total drive is shared equally among the stages.
 //
-// Les filtres posés après les étages (timbre et baffle) sont suivis d'un gain
-// automatique qui ramène leur réponse maximale à 0 dB, pour ne pas faire écrêter
-// la sortie : un renfort de timbre baisse donc le reste d'autant.
+// The filters placed after the stages (tone and cabinet) are followed by an automatic
+// gain that brings their maximum response back to 0 dB, so as not to clip
+// the output: a tone boost therefore lowers the rest by as much.
 //
-// Un plafond doux en sortie (genou à 0,8) arrondit les pics qui dépasseraient
-// encore la pleine échelle au lieu de les écrêter net : un filtre à 0 dB au maximum
-// peut en effet déphaser les harmoniques d'une onde saturée de façon à additionner
-// leurs pics (dépassement de 1,36 fois la pleine échelle mesuré avec le baffle,
-// +8 dB de basses et 18 dB de drive).
+// A soft ceiling at the output (knee at 0.8) rounds the peaks that would still
+// exceed full scale instead of hard-clipping them: a filter at 0 dB maximum
+// can indeed phase-shift the harmonics of a saturated wave so as to add up
+// their peaks (an overshoot of 1.36 times full scale was measured with the cabinet,
+// +8 dB of bass and 18 dB of drive).
 //
-// Aucune compensation de niveau n'est faite pour le reste : la saturation relève
-// les signaux faibles ; ajustez OutputDB au besoin.
+// No level compensation is made for the rest: the saturation lifts
+// weak signals; adjust OutputDB as needed.
 //
-// Sans effet (flux renvoyé tel quel) si sampleRate <= 0 ou si tous les réglages
-// sont nuls et Cabinet est faux.
+// No effect (stream returned as is) if sampleRate <= 0 or if all the settings
+// are zero and Cabinet is false.
 func TubeAmp(src io.Reader, sampleRate, channels int, s TubeAmpSettings) io.Reader {
 	stages := s.Stages
 	if stages <= 0 {
@@ -80,8 +80,8 @@ func TubeAmp(src io.Reader, sampleRate, channels int, s TubeAmpSettings) io.Read
 	return newChainReader(src, sampleRate, channels, c)
 }
 
-// tubeAmpPost calcule les filtres posés après les étages : correcteur de timbre,
-// puis baffle, puis gain automatique.
+// tubeAmpPost computes the filters placed after the stages: tone control,
+// then cabinet, then automatic gain.
 func tubeAmpPost(fs float64, s TubeAmpSettings) []coeffs {
 	if fs <= 0 {
 		return nil
@@ -103,9 +103,9 @@ func tubeAmpPost(fs float64, s TubeAmpSettings) []coeffs {
 	return post
 }
 
-// cabinetFilters renvoie les filtres d'un baffle : passe-haut, résonance,
-// présence, puis passe-bas d'ordre 4. Les filtres dont la fréquence dépasse
-// Nyquist sont ignorés.
+// cabinetFilters returns the filters of a cabinet: high-pass, resonance,
+// presence, then 4th-order low-pass. Filters whose frequency exceeds
+// Nyquist are ignored.
 func cabinetFilters(fs float64) []coeffs {
 	var f []coeffs
 	ok := func(hz float64) bool { return hz < fs/2 }
@@ -119,7 +119,7 @@ func cabinetFilters(fs float64) []coeffs {
 		f = append(f, peaking(fs, cabPresenceHz, cabPresenceDB, cabPresenceQ))
 	}
 	if ok(cabLowPassHz) {
-		f = append(f, lowPass(fs, cabLowPassHz, 0.5412), lowPass(fs, cabLowPassHz, 1.3066)) // Butterworth d'ordre 4
+		f = append(f, lowPass(fs, cabLowPassHz, 0.5412), lowPass(fs, cabLowPassHz, 1.3066)) // 4th-order Butterworth
 	}
 	return f
 }

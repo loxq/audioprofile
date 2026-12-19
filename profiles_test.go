@@ -15,13 +15,13 @@ func TestProfileNames(t *testing.T) {
 		}
 	}
 	if p, ok := ParseProfile("  ROCK "); !ok || p != Rock {
-		t.Error("ParseProfile doit ignorer casse et espaces")
+		t.Error("ParseProfile must ignore case and spaces")
 	}
-	if _, ok := ParseProfile("inconnu"); ok {
-		t.Error("un nom inconnu ne doit pas être reconnu")
+	if _, ok := ParseProfile("unknown"); ok {
+		t.Error("an unknown name must not be recognized")
 	}
 	if Profile(99).String() != "unknown" || Profile(99).Bands() != nil {
-		t.Error("profil inconnu mal géré")
+		t.Error("unknown profile mishandled")
 	}
 }
 
@@ -29,7 +29,7 @@ func TestProfileBandsIsCopy(t *testing.T) {
 	b := Rock.Bands()
 	b[0].GainDB = 99
 	if Rock.Bands()[0].GainDB == 99 {
-		t.Error("Bands() doit renvoyer une copie")
+		t.Error("Bands() must return a copy")
 	}
 }
 
@@ -40,20 +40,20 @@ func TestProfileIdentity(t *testing.T) {
 		intensity float64
 	}{
 		"flat":            {Flat, 1},
-		"profil inconnu":  {Profile(99), 1},
-		"intensité nulle": {Rock, 0},
-		"intensité < 0":   {Rock, -1},
-		"intensité NaN":   {Rock, math.NaN()},
+		"unknown profile": {Profile(99), 1},
+		"zero intensity":  {Rock, 0},
+		"intensity < 0":   {Rock, -1},
+		"NaN intensity":   {Rock, math.NaN()},
 	} {
 		out, _ := io.ReadAll(ApplyProfile(bytes.NewReader(in), 44100, 1, tc.p, tc.intensity))
 		if !bytes.Equal(in, out) {
-			t.Errorf("%s : le signal doit rester intact", name)
+			t.Errorf("%s: the signal must stay intact", name)
 		}
 	}
 }
 
-// Aucun profil ne doit dépasser 0 dB (grâce au gain global automatique),
-// à aucune intensité, et chacun doit bien modifier le son.
+// No profile must exceed 0 dB (thanks to the automatic global gain),
+// at any intensity, and each must indeed modify the sound.
 func TestProfilesPeakAtZeroDB(t *testing.T) {
 	for _, fs := range []float64{44100, 48000} {
 		for _, p := range Profiles() {
@@ -69,15 +69,15 @@ func TestProfilesPeakAtZeroDB(t *testing.T) {
 				bands = append(bands, Band{Type: Gain, GainDB: -peak})
 				got := peakResponseDB(fs, designBands(fs, bands))
 				if math.Abs(got) > 0.01 {
-					t.Errorf("%v @%.0f i=%.1f : pic à %+.3f dB, attendu 0", p, fs, intensity, got)
+					t.Errorf("%v @%.0f i=%.1f: peak at %+.3f dB, want 0", p, fs, intensity, got)
 				}
 			}
 		}
 	}
 }
 
-// withoutDynamics désactive compresseurs et saturations le temps d'un test,
-// pour n'examiner que la courbe d'égalisation.
+// withoutDynamics disables compressors and saturations for the duration of a test,
+// to examine only the equalization curve.
 func withoutDynamics(t *testing.T) {
 	t.Helper()
 	comp, sat, radio := profileCompression, profileSaturation, profileRadio
@@ -95,23 +95,23 @@ func TestProfileShape(t *testing.T) {
 		out, _ := io.ReadAll(ApplyProfile(bytes.NewReader(in), fs, 1, p, 1))
 		return rms(out) / rms(in)
 	}
-	// Rock : sourire (basses et aigus > médiums), avec le pic à 0 dB
+	// Rock: smile (bass and treble > mids), with the peak at 0 dB
 	if !(ratio(Rock, 40) > ratio(Rock, 400)*1.5 && ratio(Rock, 15000) > ratio(Rock, 400)*1.5) {
-		t.Error("Rock : les extrêmes doivent dominer les médiums")
+		t.Error("Rock: the extremes must dominate the mids")
 	}
-	// Vocal : graves réduits, présence relevée
+	// Vocal: reduced bass, raised presence
 	if !(ratio(Vocal, 40) < ratio(Vocal, 3500)*0.6) {
-		t.Error("Vocal : les graves doivent être nettement sous la présence")
+		t.Error("Vocal: the bass must be clearly below the presence")
 	}
-	// Hip-hop : rapport basses/médiums plus élevé que Classical
-	// (les profils sont normalisés à 0 dB au pic : on compare des rapports)
+	// Hip-hop: higher bass/mid ratio than Classical
+	// (profiles are normalized to 0 dB at the peak: we compare ratios)
 	bm := func(p Profile) float64 { return ratio(p, 40) / ratio(p, 1000) }
 	if !(bm(HipHop) > bm(Classical)*1.5) {
-		t.Errorf("HipHop doit avoir bien plus de basses relatives que Classical (%.2f vs %.2f)", bm(HipHop), bm(Classical))
+		t.Errorf("HipHop must have much more relative bass than Classical (%.2f vs %.2f)", bm(HipHop), bm(Classical))
 	}
-	// Sans compresseur ni saturation, un profil ne rend jamais plus fort que
-	// l'entrée (pic à 0 dB). Les autres relèvent volontairement le niveau
-	// (compensation, saturation) : leur absence d'écrêtage est vérifiée dans
+	// Without compressor or saturation, a profile never returns louder than
+	// the input (peak at 0 dB). The others deliberately raise the level
+	// (makeup, saturation): their absence of clipping is checked in
 	// TestProfilesNoClipping.
 	for _, p := range Profiles() {
 		if hasDynamicsEffects(p) {
@@ -119,7 +119,7 @@ func TestProfileShape(t *testing.T) {
 		}
 		for _, f := range []float64{40, 100, 400, 1000, 3000, 8000, 15000} {
 			if r := ratio(p, f); r > 1.02 {
-				t.Errorf("%v à %.0f Hz : ratio %.3f > 1", p, f, r)
+				t.Errorf("%v at %.0f Hz: ratio %.3f > 1", p, f, r)
 			}
 		}
 	}
@@ -130,48 +130,48 @@ func TestProfileStereoOddChunks(t *testing.T) {
 	out, err := io.ReadAll(ApplyProfile(io.MultiReader(bytes.NewReader(in[:7]), bytes.NewReader(in[7:])), 44100, 2, Rock, 0.7))
 	ref, _ := io.ReadAll(ApplyProfile(bytes.NewReader(in), 44100, 2, Rock, 0.7))
 	if err != nil || !bytes.Equal(out, ref) {
-		t.Fatalf("err=%v : la lecture fragmentée doit donner le même résultat", err)
+		t.Fatalf("err=%v: the fragmented read must give the same result", err)
 	}
 }
 
-// hasDynamicsEffects indique si le profil a un compresseur, une saturation ou
-// des étages radio (multibande, élargissement, limiteur).
+// hasDynamicsEffects tells whether the profile has a compressor, a saturation or
+// radio stages (multiband, widening, limiter).
 func hasDynamicsEffects(p Profile) bool {
 	return profileCompression[p] != nil || profileSaturation[p] != saturation{} || profileRadio[p].active()
 }
 
-// isRadio indique si p est un profil radio (voir profiles_radio.go).
+// isRadio tells whether p is a radio profile (see profiles_radio.go).
 func isRadio(p Profile) bool { return profileRadio[p].active() }
 
-// Les profils avec effets rendent à peu près le niveau d'entrée à un niveau
-// d'écoute normal (-18 dBFS, 1 kHz) : compensation du gain automatique.
+// Profiles with effects return roughly the input level at a normal
+// listening level (-18 dBFS, 1 kHz): compensation of the automatic gain.
 func TestProfilesLevelNearUnity(t *testing.T) {
 	const fs = 44100
 	for _, p := range Profiles() {
-		if !hasDynamicsEffects(p) || isRadio(p) { // les profils radio sont plus forts par construction : voir profiles_radio_test.go
+		if !hasDynamicsEffects(p) || isRadio(p) { // radio profiles are louder by construction: see profiles_radio_test.go
 			continue
 		}
 		in := tone(1000, ampOf(-18), fs, fs)
 		out, _ := io.ReadAll(ApplyProfile(bytes.NewReader(in), fs, 1, p, 1))
 		got := 20 * math.Log10(rms(out)/rms(in))
-		t.Logf("%-10v : %+.2f dB", p, got)
+		t.Logf("%-10v: %+.2f dB", p, got)
 		if math.Abs(got) > 0.75 {
-			t.Errorf("%v : niveau %+.2f dB, attendu ≈ 0 ± 0.75", p, got)
+			t.Errorf("%v: level %+.2f dB, want ≈ 0 ± 0.75", p, got)
 		}
 	}
 }
 
-// À -3 dBFS (crête réaliste) aucun profil ne doit écrêter, à aucune fréquence.
+// At -3 dBFS (a realistic peak) no profile must clip, at any frequency.
 func TestProfilesNoClipping(t *testing.T) {
 	const fs = 44100
-	for _, intensity := range []float64{1, 2, MaxIntensity} { // y compris exagéré
+	for _, intensity := range []float64{1, 2, MaxIntensity} { // including exaggerated
 		for _, p := range Profiles() {
 			for _, f := range []float64{40, 100, 400, 1000, 3000, 8000, 15000} {
 				in := tone(f, ampOf(-3), fs, fs)
 				out, _ := io.ReadAll(ApplyProfile(bytes.NewReader(in), fs, 1, p, intensity))
 				for i := 0; i+1 < len(out); i += 2 {
 					if v := int16(uint16(out[i]) | uint16(out[i+1])<<8); v == 32767 || v == -32768 {
-						t.Fatalf("%v @%.0f Hz, intensité %.0f : écrêtage à l'échantillon %d", p, f, intensity, i/2)
+						t.Fatalf("%v @%.0f Hz, intensity %.0f: clipping at sample %d", p, f, intensity, i/2)
 					}
 				}
 			}
@@ -179,11 +179,11 @@ func TestProfilesNoClipping(t *testing.T) {
 	}
 }
 
-// Au-delà de 1 l'effet est exagéré, plafonné à MaxIntensity.
+// Above 1 the effect is exaggerated, capped at MaxIntensity.
 func TestProfileIntensityAboveOne(t *testing.T) {
 	withoutDynamics(t)
 	const fs = 44100
-	// rapport basses/médiums (EQ seul) : croît avec l'intensité
+	// bass/mid ratio (EQ only): grows with the intensity
 	bm := func(intensity float64) float64 {
 		r := func(f float64) float64 {
 			in := sine(f, fs, fs)
@@ -193,21 +193,21 @@ func TestProfileIntensityAboveOne(t *testing.T) {
 		return r(40) / r(400)
 	}
 	b1, b2, b3 := bm(1), bm(2), bm(MaxIntensity)
-	t.Logf("Rock basses/médiums : %.2f @1, %.2f @2, %.2f @%.0f", b1, b2, b3, MaxIntensity)
+	t.Logf("Rock bass/mids: %.2f @1, %.2f @2, %.2f @%.0f", b1, b2, b3, MaxIntensity)
 	if !(b2 > b1*1.3 && b3 > b2) {
-		t.Errorf("l'effet doit croître au-delà de 1 (%.2f, %.2f, %.2f)", b1, b2, b3)
+		t.Errorf("the effect must grow beyond 1 (%.2f, %.2f, %.2f)", b1, b2, b3)
 	}
-	// plafonné : 3 et 10 donnent exactement la même sortie
+	// capped: 3 and 10 give exactly the same output
 	in := sine(60, fs, 4000)
 	a, _ := io.ReadAll(ApplyProfile(bytes.NewReader(in), fs, 1, Rock, MaxIntensity))
 	b, _ := io.ReadAll(ApplyProfile(bytes.NewReader(in), fs, 1, Rock, 10))
 	if !bytes.Equal(a, b) {
-		t.Error("l'intensité doit être plafonnée à MaxIntensity")
+		t.Error("the intensity must be capped at MaxIntensity")
 	}
 }
 
-// Régression : à intensité exagérée, le niveau ne s'effondre pas (l'asymétrie
-// mise à l'échelle avec le drive rendait Jazz et Tube quasi muets à 3).
+// Regression: at exaggerated intensity, the level does not collapse (the asymmetry
+// scaled with the drive made Jazz and Tube nearly silent at 3).
 func TestProfilesLevelDoesNotCollapseAboveOne(t *testing.T) {
 	const fs = 44100
 	in := tone(1000, ampOf(-18), fs, fs)
@@ -217,16 +217,16 @@ func TestProfilesLevelDoesNotCollapseAboveOne(t *testing.T) {
 			got := 20 * math.Log10(rms(out)/rms(in))
 			max := 10.0
 			if isRadio(p) {
-				max = 15 // plus forts par construction : le limiteur borne les crêtes, pas le niveau moyen
+				max = 15 // louder by construction: the limiter bounds the peaks, not the average level
 			}
 			if got < -15 || got > max {
-				t.Errorf("%v intensité %.0f : niveau %+.1f dB, attendu entre -15 et %+.0f", p, intensity, got, max)
+				t.Errorf("%v intensity %.0f: level %+.1f dB, want between -15 and %+.0f", p, intensity, got, max)
 			}
 		}
 	}
 }
 
-// ApplyProfile n'est que ApplyProfileSettings sur les réglages du profil : même flux, octet pour octet.
+// ApplyProfile is just ApplyProfileSettings on the profile's settings: same stream, byte for byte.
 func TestApplyProfileSettingsMatchesApplyProfile(t *testing.T) {
 	in := sine(440, 44100, 6000)
 	for _, p := range Profiles() {
@@ -234,16 +234,16 @@ func TestApplyProfileSettingsMatchesApplyProfile(t *testing.T) {
 			a, _ := io.ReadAll(ApplyProfile(bytes.NewReader(in), 44100, 1, p, intensity))
 			b, _ := io.ReadAll(ApplyProfileSettings(bytes.NewReader(in), 44100, 1, p.Settings(), intensity))
 			if !bytes.Equal(a, b) {
-				t.Errorf("%s à l'intensité %g : les flux diffèrent", p, intensity)
+				t.Errorf("%s at intensity %g: the streams differ", p, intensity)
 			}
 		}
 	}
 	if out, _ := io.ReadAll(ApplyProfileSettings(bytes.NewReader(in), 44100, 1, ProfileSettings{}, 1)); !bytes.Equal(in, out) {
-		t.Error("des réglages vides doivent laisser le signal intact")
+		t.Error("empty settings must leave the signal intact")
 	}
 }
 
-// Settings renvoie une copie profonde : la modifier ne touche pas les tables du paquet.
+// Settings returns a deep copy: modifying it does not touch the package's tables.
 func TestProfileSettingsIsDeepCopy(t *testing.T) {
 	s := RadioHits.Settings()
 	s.Bands[0].GainDB = 99
@@ -253,9 +253,9 @@ func TestProfileSettingsIsDeepCopy(t *testing.T) {
 	s.Limiter.CeilingDB = -30
 	if got := RadioHits.Settings(); got.Bands[0].GainDB == 99 || got.Compression.Ratio == 99 ||
 		got.Multiband.Crossovers[0] == 99 || got.Multiband.Bands[0].Ratio == 99 || got.Limiter.CeilingDB == -30 {
-		t.Error("Settings() doit renvoyer une copie profonde")
+		t.Error("Settings() must return a deep copy")
 	}
 	if (Profile(99).Settings().active()) || (Flat.Settings().active()) {
-		t.Error("Flat et un profil inconnu n'ont aucun étage")
+		t.Error("Flat and an unknown profile have no stage")
 	}
 }

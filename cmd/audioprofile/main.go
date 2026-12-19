@@ -1,7 +1,7 @@
-// Commande audioprofile : applique un profil d'égaliseur à un flux PCM
-// s16le lu sur l'entrée standard et écrit le résultat sur la sortie standard.
+// Command audioprofile: applies an equalizer profile to a PCM s16le stream
+// read on standard input and writes the result on standard output.
 //
-//	ffmpeg -i musique.mp3 -f s16le -ar 44100 -ac 2 - \
+//	ffmpeg -i music.mp3 -f s16le -ar 44100 -ac 2 - \
 //	  | audioprofile -profile rock \
 //	  | ffplay -f s16le -ar 44100 -ac 2 -nodisp -
 package main
@@ -35,66 +35,66 @@ func main() {
 	}
 }
 
-// run contient toute la logique, séparée de main pour pouvoir être testée.
+// run contains all the logic, separated from main so that it can be tested.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("audioprofile", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
-		profile    = fs.String("profile", "", "profil d'égaliseur à appliquer (voir -list)")
-		amp        = fs.String("amp", "", "préréglage d'ampli à tubes à appliquer à la place d'un profil (voir -list-amps)")
-		cabinet    = fs.Bool("cabinet", false, "avec -amp : ajoute la simulation de baffle (son étouffé sur un morceau complet)")
-		intensity  = fs.Float64("intensity", 1, fmt.Sprintf("intensité du profil ou de l'ampli : 0 = aucun effet, 1 = complet, jusqu'à %g pour l'exagérer", audioprofile.MaxIntensity))
-		level      = fs.Float64("level", 0, fmt.Sprintf("avec -profile : sonie de la source en LUFS (de %g à %g) ; le profil travaille alors pareil à tout niveau et rend ce niveau (0 : inconnue)", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS))
-		ab         = fs.Bool("ab", false, "compare à l'oreille : alterne original et traité, à niveau égal (lit tout le flux avant de jouer, mémoire proportionnelle à la durée)")
-		abSeconds  = fs.Float64("ab-seconds", 5, "avec -ab : durée de chaque segment, en secondes")
-		abDelay    = fs.Float64("ab-delay", 0, "avec -ab : retarde l'affichage de A / B de ce nombre de secondes, pour tenir compte de la mémoire tampon du lecteur (ffplay lit environ 1 s d'avance)")
-		targetLUFS = fs.Float64("target-lufs", 0, "amène la sonie intégrée de la sortie à cette valeur (LUFS, de -70 à 0 ; -14 : streaming, -23 : diffusion EBU R128), avec un limiteur sur les crêtes (lit tout le flux avant d'écrire)")
-		ceiling    = fs.Float64("ceiling", 0, "plafond des crêtes d'échantillon en dBFS, de -40 à 0. Avec -target-lufs : celui de la normalisation (-1 si absent). Sans : aucune crête de la chaîne ne le dépasse (marge avant un encodage mp3) ; absent ou 0 : aucun plafond ajouté")
-		loudness   = fs.Bool("loudness", false, "affiche sur la sortie d'erreur la sonie (EBU R128 : intégrée, plage, crête) de l'original et du traité")
-		rate       = fs.Int("rate", 44100, "fréquence d'échantillonnage en Hz (doit correspondre à celle de ffmpeg)")
-		channels   = fs.Int("channels", 2, "nombre de canaux (doit correspondre à celui de ffmpeg)")
-		list       = fs.Bool("list", false, "affiche les profils disponibles et quitte")
-		listAmps   = fs.Bool("list-amps", false, "affiche les préréglages d'ampli disponibles et quitte")
-		configPath = fs.String("config", "", "fichier YAML de réglages : profils, préréglages d'ampli et valeurs par défaut des effets (ce qu'il ne précise pas garde sa valeur par défaut ; voir -dump-config)")
-		watch      = fs.Bool("watch", false, "avec -config : recharge le fichier quand il change et change les réglages en cours de lecture, sans clic (la mise en régime rejoue 2 s de signal)")
-		serve      = fs.String("serve", "", "ouvre un panneau de réglage dans le navigateur à cette adresse (ex. 127.0.0.1:8080, ou 127.0.0.1:0 pour un port libre) : curseurs sur le profil, l'ampli et les effets, appliqués en cours de lecture")
-		dumpConfig = fs.Bool("dump-config", false, "écrit en YAML les réglages effectifs de tous les profils, amplis et effets (avec -config : fichier compris) et quitte : un point de départ à éditer")
-		listFX     = fs.Bool("list-fx", false, "affiche les effets de -fx et leurs paramètres, et quitte")
+		profile    = fs.String("profile", "", "equalizer profile to apply (see -list)")
+		amp        = fs.String("amp", "", "tube amp preset to apply instead of a profile (see -list-amps)")
+		cabinet    = fs.Bool("cabinet", false, "with -amp: adds the cabinet simulation (muffled sound on a full track)")
+		intensity  = fs.Float64("intensity", 1, fmt.Sprintf("intensity of the profile or the amp: 0 = no effect, 1 = full, up to %g to exaggerate it", audioprofile.MaxIntensity))
+		level      = fs.Float64("level", 0, fmt.Sprintf("with -profile: loudness of the source in LUFS (from %g to %g); the profile then works the same at any level and returns that level (0: unknown)", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS))
+		ab         = fs.Bool("ab", false, "compare by ear: alternates original and processed, at equal level (reads the whole stream before playing, memory proportional to the duration)")
+		abSeconds  = fs.Float64("ab-seconds", 5, "with -ab: duration of each segment, in seconds")
+		abDelay    = fs.Float64("ab-delay", 0, "with -ab: delays the display of A / B by this number of seconds, to account for the player's buffer (ffplay reads about 1 s ahead)")
+		targetLUFS = fs.Float64("target-lufs", 0, "brings the integrated loudness of the output to this value (LUFS, from -70 to 0; -14: streaming, -23: EBU R128 broadcast), with a peak limiter (reads the whole stream before writing)")
+		ceiling    = fs.Float64("ceiling", 0, "sample peak ceiling in dBFS, from -40 to 0. With -target-lufs: that of the normalization (-1 if absent). Without: no peak of the chain exceeds it (margin before an mp3 encoding); absent or 0: no ceiling added")
+		loudness   = fs.Bool("loudness", false, "prints on the error output the loudness (EBU R128: integrated, range, peak) of the original and the processed signal")
+		rate       = fs.Int("rate", 44100, "sample rate in Hz (must match that of ffmpeg)")
+		channels   = fs.Int("channels", 2, "number of channels (must match that of ffmpeg)")
+		list       = fs.Bool("list", false, "prints the available profiles and exits")
+		listAmps   = fs.Bool("list-amps", false, "prints the available amp presets and exits")
+		configPath = fs.String("config", "", "YAML settings file: profiles, amp presets and default values of the effects (what it does not specify keeps its default value; see -dump-config)")
+		watch      = fs.Bool("watch", false, "with -config: reloads the file when it changes and changes the settings during playback, without clicks (the warm-up replays 2 s of signal)")
+		serve      = fs.String("serve", "", "opens a tuning panel in the browser at this address (e.g. 127.0.0.1:8080, or 127.0.0.1:0 for a free port): sliders on the profile, the amp and the effects, applied during playback")
+		dumpConfig = fs.Bool("dump-config", false, "writes as YAML the effective settings of all profiles, amps and effects (with -config: file included) and exits: a starting point to edit")
+		listFX     = fs.Bool("list-fx", false, "prints the -fx effects and their parameters, and exits")
 	)
 	var fxs fxList
-	fs.Var(&fxs, "fx", "ajoute un effet après le profil ou l'ampli : nom ou nom:cle=valeur,cle=valeur (répétable, appliqués dans l'ordre ; voir -list-fx)")
+	fs.Var(&fxs, "fx", "adds an effect after the profile or the amp: name or name:key=value,key=value (repeatable, applied in order; see -list-fx)")
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, `Usage : audioprofile (-profile NOM | -amp NOM) [options] < entrée.raw > sortie.raw
+		fmt.Fprintf(stderr, `Usage: audioprofile (-profile NAME | -amp NAME) [options] < input.raw > output.raw
 
-Lit du PCM 16 bits signé little-endian entrelacé (s16le) sur l'entrée standard
-et écrit le même format sur la sortie standard. Exemple :
+Reads interleaved 16-bit signed little-endian PCM (s16le) on standard input
+and writes the same format on standard output. Example:
 
-  ffmpeg -i musique.mp3 -f s16le -ar 44100 -ac 2 - \
+    ffmpeg -i music.mp3 -f s16le -ar 44100 -ac 2 - \
     | audioprofile -profile rock \
     | ffplay -f s16le -ar 44100 -ac 2 -nodisp -
 
-Panneau             : -serve 127.0.0.1:8080 ouvre un panneau de curseurs dans le navigateur (profil, ampli,
-                      effets), appliqués en cours de lecture ; boucler un morceau : ffmpeg -stream_loop -1 -i ...
-Réglages            : -config reglages.yaml change les réglages des profils, amplis et effets
-                      (ce qu'il ne précise pas garde sa valeur par défaut) ; -dump-config
-                      écrit tous les réglages actuels, un point de départ à éditer
-Effets              : -fx hpf:freq=80 -fx lpf:freq=12000,order=4 (après le profil ou l'ampli,
-                      dans l'ordre ; -list-fx pour la liste ; -profile devient facultatif)
-Profils d'égaliseur : -profile rock, pop, jazz, tube…
-Profils radio       : -profile radio-hits, radio-rock, radio-talk… (multibande, stéréo
-                      élargie, limiteur à -1 dBFS : niveau ramené vers une valeur
-                      commune, un morceau calme sort plus fort, un master très fort plus faible)
-Ampli à tubes       : -amp clean, crunch ou lead (-cabinet ajoute le baffle)
+Panel               : -serve 127.0.0.1:8080 opens a panel of sliders in the browser (profile, amp,
+                      effects), applied during playback; to loop a track: ffmpeg -stream_loop -1 -i ...
+Settings            : -config settings.yaml changes the settings of profiles, amps and effects
+                      (what it does not specify keeps its default value); -dump-config
+                      writes all current settings, a starting point to edit
+Effects             : -fx hpf:freq=80 -fx lpf:freq=12000,order=4 (after the profile or the amp,
+                      in order; -list-fx for the list; -profile becomes optional)
+Equalizer profiles  : -profile rock, pop, jazz, tube…
+Radio profiles      : -profile radio-hits, radio-rock, radio-talk… (multiband, widened
+                      stereo, limiter at -1 dBFS: level brought back toward a
+                      common value, a quiet track comes out louder, a very loud master quieter)
+Tube amp            : -amp clean, crunch or lead (-cabinet adds the cabinet)
 
-Comparer à l'oreille : -ab alterne l'original (A) et le traité (B) toutes les 5 s, à sonie
-égale (le plus fort est atténué), et annonce sur la console la source en cours. Lit tout le
-flux avant de jouer : mémoire proportionnelle à la durée, quelques secondes d'attente.
-Mesurer : -loudness affiche la sonie (EBU R128) avant et après, sur la sortie d'erreur.
-Régler la sonie : -target-lufs -14 amène la sortie à -14 LUFS (plafond des crêtes : -ceiling).
-Lit tout le flux avant d'écrire, comme -ab.
-Garder de la marge avant un encodage mp3 : -ceiling -3, sans -target-lufs, au fil de l'eau.
+Compare by ear: -ab alternates the original (A) and the processed signal (B) every 5 s, at equal
+loudness (the louder one is attenuated), and announces the current source on the console. Reads the whole
+stream before playing: memory proportional to the duration, a few seconds of waiting.
+Measure: -loudness prints the loudness (EBU R128) before and after, on the error output.
+Set the loudness: -target-lufs -14 brings the output to -14 LUFS (peak ceiling: -ceiling).
+Reads the whole stream before writing, like -ab.
+Keep margin before an mp3 encoding: -ceiling -3, without -target-lufs, on the fly.
 
-Options :
+Options:
 `)
 		fs.PrintDefaults()
 	}
@@ -102,7 +102,7 @@ Options :
 		return err
 	}
 	if fs.NArg() > 0 {
-		return fmt.Errorf("argument inattendu %q (les données passent par l'entrée standard)", fs.Arg(0))
+		return fmt.Errorf("unexpected argument %q (the data goes through standard input)", fs.Arg(0))
 	}
 
 	cfg, err := config.Load(*configPath)
@@ -143,73 +143,73 @@ Options :
 	}
 	if *profile == "" && *amp == "" && len(effects) == 0 && *serve == "" {
 		fs.Usage()
-		return errors.New("-profile ou -amp est obligatoire, sauf si au moins un -fx est donné (profils : " + strings.Join(cfg.ProfileNames(), ", ") + " ; amplis : " + strings.Join(cfg.AmpNames(), ", ") + " ; effets : " + strings.Join(fx.Names(), ", ") + ")")
+		return errors.New("-profile or -amp is required, unless at least one -fx is given (profiles: " + strings.Join(cfg.ProfileNames(), ", ") + "; amps: " + strings.Join(cfg.AmpNames(), ", ") + "; effects: " + strings.Join(fx.Names(), ", ") + ")")
 	}
 	if *profile != "" && *amp != "" {
-		return errors.New("-profile et -amp sont exclusifs : choisissez l'un ou l'autre")
+		return errors.New("-profile and -amp are mutually exclusive: choose one or the other")
 	}
 	if *cabinet && *amp == "" {
-		return errors.New("-cabinet ne s'utilise qu'avec -amp")
+		return errors.New("-cabinet is only used with -amp")
 	}
 	if *abSeconds <= 0 || math.IsNaN(*abSeconds) || math.IsInf(*abSeconds, 0) {
-		return fmt.Errorf("-ab-seconds doit être > 0 (reçu %g)", *abSeconds)
+		return fmt.Errorf("-ab-seconds must be > 0 (got %g)", *abSeconds)
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	if set["ab-seconds"] && !*ab {
-		return errors.New("-ab-seconds ne s'utilise qu'avec -ab")
+		return errors.New("-ab-seconds is only used with -ab")
 	}
 	if set["ab-delay"] && !*ab {
-		return errors.New("-ab-delay ne s'utilise qu'avec -ab")
+		return errors.New("-ab-delay is only used with -ab")
 	}
 	if *abDelay < 0 || math.IsNaN(*abDelay) || math.IsInf(*abDelay, 0) {
-		return fmt.Errorf("-ab-delay doit être >= 0 (reçu %g)", *abDelay)
+		return fmt.Errorf("-ab-delay must be >= 0 (got %g)", *abDelay)
 	}
 	if *serve != "" {
 		switch {
 		case *watch:
-			return errors.New("-serve et -watch sont exclusifs : le panneau et le fichier se corrigeraient l'un l'autre")
+			return errors.New("-serve and -watch are mutually exclusive: the panel and the file would correct each other")
 		case *ab:
-			return errors.New("-serve et -ab sont exclusifs : -ab lit tout le flux avant de jouer")
+			return errors.New("-serve and -ab are mutually exclusive: -ab reads the whole stream before playing")
 		case set["target-lufs"]:
-			return errors.New("-serve et -target-lufs sont exclusifs : -target-lufs lit tout le flux avant d'écrire")
+			return errors.New("-serve and -target-lufs are mutually exclusive: -target-lufs reads the whole stream before writing")
 		}
 	}
 	if *watch {
 		switch {
 		case *configPath == "":
-			return errors.New("-watch ne s'utilise qu'avec -config")
+			return errors.New("-watch is only used with -config")
 		case *ab:
-			return errors.New("-watch et -ab sont exclusifs : -ab lit tout le flux avant de jouer")
+			return errors.New("-watch and -ab are mutually exclusive: -ab reads the whole stream before playing")
 		case set["target-lufs"]:
-			return errors.New("-watch et -target-lufs sont exclusifs : -target-lufs lit tout le flux avant d'écrire")
+			return errors.New("-watch and -target-lufs are mutually exclusive: -target-lufs reads the whole stream before writing")
 		}
 	}
 	if set["ceiling"] && (math.IsNaN(*ceiling) || *ceiling < -40 || *ceiling > 0) {
-		return fmt.Errorf("-ceiling doit être dans [-40, 0] (reçu %g)", *ceiling)
+		return fmt.Errorf("-ceiling must be in [-40, 0] (got %g)", *ceiling)
 	}
 	if set["target-lufs"] {
 		if *ab {
-			return errors.New("-target-lufs et -ab sont exclusifs : -ab égalise déjà les sonies de l'original et du traité")
+			return errors.New("-target-lufs and -ab are mutually exclusive: -ab already equalizes the loudness of the original and the processed signal")
 		}
 		if math.IsNaN(*targetLUFS) || *targetLUFS < -70 || *targetLUFS > 0 {
-			return fmt.Errorf("-target-lufs doit être dans [-70, 0] (reçu %g)", *targetLUFS)
+			return fmt.Errorf("-target-lufs must be in [-70, 0] (got %g)", *targetLUFS)
 		}
 	}
 	if *rate <= 0 {
-		return fmt.Errorf("-rate doit être > 0 (reçu %d)", *rate)
+		return fmt.Errorf("-rate must be > 0 (got %d)", *rate)
 	}
 	if *channels < 1 {
-		return fmt.Errorf("-channels doit être >= 1 (reçu %d)", *channels)
+		return fmt.Errorf("-channels must be >= 1 (got %d)", *channels)
 	}
 	if *intensity < 0 || *intensity > audioprofile.MaxIntensity {
-		return fmt.Errorf("-intensity doit être dans [0, %g] (reçu %g)", audioprofile.MaxIntensity, *intensity)
+		return fmt.Errorf("-intensity must be in [0, %g] (got %g)", audioprofile.MaxIntensity, *intensity)
 	}
 	if set["level"] && *profile == "" && *serve == "" {
-		return errors.New("-level ne s'utilise qu'avec -profile")
+		return errors.New("-level is only used with -profile")
 	}
 	pl := live.Pipeline{Level: *level, Profile: *profile, Amp: *amp, Cabinet: *cabinet, Intensity: *intensity, Rate: *rate, Channels: *channels, FX: fxs}
-	if set["ceiling"] && !set["target-lufs"] { // avec -target-lufs, c'est la normalisation qui tient le plafond
+	if set["ceiling"] && !set["target-lufs"] { // with -target-lufs, the normalization holds the ceiling
 		pl.Ceiling = *ceiling
 	}
 	process, err := pl.Build(cfg)
@@ -217,14 +217,14 @@ Options :
 		return err
 	}
 	if isTerminal(stdin) {
-		return errors.New("aucune donnée sur l'entrée standard : utilisez un pipe (ffmpeg ... - | audioprofile ...) ou une redirection (< fichier.raw)")
+		return errors.New("no data on standard input: use a pipe (ffmpeg ... - | audioprofile ...) or a redirection (< file.raw)")
 	}
 	if isTerminal(stdout) {
-		return errors.New("refus d'écrire du PCM brut sur un terminal : redirigez la sortie (> fichier.raw) ou utilisez un pipe (| ffplay ...)")
+		return errors.New("refusing to write raw PCM to a terminal: redirect the output (> file.raw) or use a pipe (| ffplay ...)")
 	}
 
 	outSize := 64 * 1024
-	if *watch || *serve != "" { // petits paquets : un réglage doit s'entendre vite, pas après 370 ms de tampon
+	if *watch || *serve != "" { // small packets: a setting must be heard quickly, not after 370 ms of buffer
 		outSize = 8 * 1024
 	}
 	out := bufio.NewWriterSize(stdout, outSize)
@@ -232,7 +232,7 @@ Options :
 		var parts []string
 		switch {
 		case *amp != "":
-			parts = append(parts, "ampli "+*amp)
+			parts = append(parts, "amp "+*amp)
 		case *profile != "":
 			parts = append(parts, *profile)
 		}
@@ -247,7 +247,7 @@ Options :
 	}
 	if set["target-lufs"] {
 		if !set["ceiling"] {
-			*ceiling = -1 // plafond de la normalisation quand -ceiling est absent
+			*ceiling = -1 // ceiling of the normalization when -ceiling is absent
 		}
 		if err := runNormalize(out, stderr, stdin, process, *rate, *channels, audioprofile.NormalizeOptions{TargetLUFS: *targetLUFS, CeilingDB: *ceiling}, *loudness); err != nil {
 			return err
@@ -257,7 +257,7 @@ Options :
 	var src io.Reader = stdin
 	var dst io.Writer = out
 	var inMeter, outMeter *audioprofile.LoudnessMeter
-	if *loudness { // mesure au fil de l'eau, sans rien garder en mémoire
+	if *loudness { // measure on the fly, keeping nothing in memory
 		inMeter = audioprofile.NewLoudnessMeter(*rate, *channels)
 		outMeter = audioprofile.NewLoudnessMeter(*rate, *channels)
 		src = io.TeeReader(stdin, inMeter)
@@ -266,7 +266,7 @@ Options :
 	var proc io.Reader
 	stopWatch := func() {}
 	if *watch || *serve != "" {
-		// avec le panneau, des mesures avant et après la chaîne : vumètres, sonie et spectre
+		// with the panel, measurements before and after the chain: VU meters, loudness and spectrum
 		var meterIn, meterOut *audioprofile.Meter
 		if *serve != "" {
 			meterIn, meterOut = audioprofile.NewMeter(*rate, *channels), audioprofile.NewMeter(*rate, *channels)
@@ -286,9 +286,9 @@ Options :
 			pn.SetMeters(meterIn, meterOut)
 			url, stopServe, err := panel.Serve(*serve, pn)
 			if err != nil {
-				return fmt.Errorf("-serve : %w", err)
+				return fmt.Errorf("-serve: %w", err)
 			}
-			fmt.Fprintf(stderr, "panneau de réglage : %s\n", url)
+			fmt.Fprintf(stderr, "tuning panel: %s\n", url)
 			stopWatch = stopServe
 		}
 		defer stopWatch()
@@ -300,9 +300,9 @@ Options :
 		proc = process(src)
 	}
 	_, err = io.Copy(dst, proc)
-	stopWatch() // avant d'écrire sur stderr : le goroutine de surveillance (ou le serveur) y écrit aussi
+	stopWatch() // before writing to stderr: the watcher goroutine (or the server) writes there too
 	if err != nil {
-		return fmt.Errorf("traitement : %w", err)
+		return fmt.Errorf("processing: %w", err)
 	}
 	if err := out.Flush(); err != nil {
 		return err
@@ -313,30 +313,30 @@ Options :
 	return nil
 }
 
-// runNormalize lit tout le flux, le traite, amène la sonie du résultat à la cible (avec un limiteur
-// sur les crêtes) et écrit le tout. Le résumé va sur la sortie d'erreur.
+// runNormalize reads the whole stream, processes it, brings the loudness of the result to the target (with a limiter
+// on the peaks) and writes everything. The summary goes to the error output.
 func runNormalize(out io.Writer, stderr io.Writer, stdin io.Reader, process func(io.Reader) io.Reader, rate, channels int, opts audioprofile.NormalizeOptions, loudness bool) error {
 	orig, err := io.ReadAll(stdin)
 	if err != nil {
-		return fmt.Errorf("lecture : %w", err)
+		return fmt.Errorf("reading: %w", err)
 	}
-	orig = orig[:len(orig)-len(orig)%(channels*2)] // trames entières
+	orig = orig[:len(orig)-len(orig)%(channels*2)] // whole frames
 	proc, err := io.ReadAll(process(bytes.NewReader(orig)))
 	if err != nil {
-		return fmt.Errorf("traitement : %w", err)
+		return fmt.Errorf("processing: %w", err)
 	}
 	final, res, err := audioprofile.NormalizeLoudness(proc, rate, channels, opts)
 	if err != nil {
-		return fmt.Errorf("normalisation : %w", err)
+		return fmt.Errorf("normalization: %w", err)
 	}
 	switch {
 	case !res.Before.Valid:
-		fmt.Fprintf(stderr, "Normalisation : %s.\n", res.Reason)
+		fmt.Fprintf(stderr, "Normalization: %s.\n", res.Reason)
 	case res.Reached:
-		fmt.Fprintf(stderr, "Normalisation : sonie intégrée %.1f → %.1f LUFS (cible %.1f), gain de %+.1f dB avant le limiteur à %.1f dBFS%s.\n",
+		fmt.Fprintf(stderr, "Normalization: integrated loudness %.1f → %.1f LUFS (target %.1f), gain of %+.1f dB before the limiter at %.1f dBFS%s.\n",
 			res.Before.IntegratedLUFS, res.After.IntegratedLUFS, opts.TargetLUFS, res.GainDB, opts.CeilingDB, limitedNote(res.Limited))
 	default:
-		fmt.Fprintf(stderr, "Normalisation : cible de %.1f LUFS non atteinte : %.1f LUFS obtenus, à partir de %.1f (%s).\n",
+		fmt.Fprintf(stderr, "Normalization: target of %.1f LUFS not reached: %.1f LUFS obtained, from %.1f (%s).\n",
 			opts.TargetLUFS, res.After.IntegratedLUFS, res.Before.IntegratedLUFS, res.Reason)
 	}
 	if loudness {
@@ -350,12 +350,12 @@ func runNormalize(out io.Writer, stderr io.Writer, stdin io.Reader, process func
 
 func limitedNote(limited bool) string {
 	if limited {
-		return ", limiteur intervenu"
+		return ", limiter acted"
 	}
 	return ""
 }
 
-// printLoudness affiche la sonie de l'original et du traité, sur deux colonnes.
+// printLoudness prints the loudness of the original and the processed signal, in two columns.
 func printLoudness(w io.Writer, orig, proc audioprofile.Loudness) {
 	num := func(ok bool, v float64) string {
 		if !ok {
@@ -364,29 +364,29 @@ func printLoudness(w io.Writer, orig, proc audioprofile.Loudness) {
 		return fmt.Sprintf("%.1f", v)
 	}
 	peak := func(l audioprofile.Loudness) string { return num(l.PeakDBFS > -150, l.PeakDBFS) }
-	fmt.Fprintf(w, "Sonie (EBU R128)             %10s %10s\n", "original", "traité")
-	fmt.Fprintf(w, "  intégrée (LUFS)            %10s %10s\n", num(orig.Valid, orig.IntegratedLUFS), num(proc.Valid, proc.IntegratedLUFS))
-	fmt.Fprintf(w, "  plage (LU)                 %10s %10s\n", num(orig.HasRange, orig.RangeLU), num(proc.HasRange, proc.RangeLU))
-	fmt.Fprintf(w, "  crête d'échantillon (dBFS) %10s %10s\n", peak(orig), peak(proc))
+	fmt.Fprintf(w, "Loudness (EBU R128)          %10s %10s\n", "original", "processed")
+	fmt.Fprintf(w, "  integrated (LUFS)          %10s %10s\n", num(orig.Valid, orig.IntegratedLUFS), num(proc.Valid, proc.IntegratedLUFS))
+	fmt.Fprintf(w, "  range (LU)                 %10s %10s\n", num(orig.HasRange, orig.RangeLU), num(proc.HasRange, proc.RangeLU))
+	fmt.Fprintf(w, "  sample peak (dBFS)         %10s %10s\n", peak(orig), peak(proc))
 	if !orig.Valid || !proc.Valid {
-		fmt.Fprintln(w, "  (« — » : moins de 400 ms de signal audible, ou silence ; la plage demande en plus 3 s)")
+		fmt.Fprintln(w, "  (\"—\": less than 400 ms of audible signal, or silence; the range also requires 3 s)")
 	} else if !orig.HasRange || !proc.HasRange {
-		fmt.Fprintln(w, "  (« — » : la plage de sonie demande au moins 3 s de signal audible)")
+		fmt.Fprintln(w, "  (\"—\": the loudness range requires at least 3 s of audible signal)")
 	}
 }
 
-// runAB lit tout le flux, le traite, égalise les niveaux de l'original et du traité, puis écrit
-// un flux qui alterne l'un et l'autre (l'original en premier).
+// runAB reads the whole stream, processes it, equalizes the levels of the original and the processed signal, then writes
+// a stream that alternates between them (the original first).
 func runAB(out *bufio.Writer, stderr io.Writer, stdin io.Reader, process func(io.Reader) io.Reader, rate, channels int, seconds, delay float64, label string, loudness bool) error {
-	fmt.Fprintln(stderr, "A/B : traitement du morceau en cours, la lecture commencera dans quelques secondes…")
+	fmt.Fprintln(stderr, "A/B: processing the track, playback will start in a few seconds…")
 	orig, err := io.ReadAll(stdin)
 	if err != nil {
-		return fmt.Errorf("lecture : %w", err)
+		return fmt.Errorf("reading: %w", err)
 	}
-	orig = orig[:len(orig)-len(orig)%(channels*2)] // trames entières
+	orig = orig[:len(orig)-len(orig)%(channels*2)] // whole frames
 	proc, err := io.ReadAll(process(bytes.NewReader(orig)))
 	if err != nil {
-		return fmt.Errorf("traitement : %w", err)
+		return fmt.Errorf("processing: %w", err)
 	}
 	gOrig, gProc := audioprofile.MatchGains(orig, proc, rate, channels)
 	if loudness {
@@ -394,25 +394,25 @@ func runAB(out *bufio.Writer, stderr io.Writer, stdin io.Reader, process func(io
 		lp, _ := audioprofile.MeasureLoudness(bytes.NewReader(proc), rate, channels)
 		printLoudness(stderr, lo, lp)
 	}
-	fmt.Fprintf(stderr, "A/B : A = original, B = traité (%s) ; segments de %g s : A de 0 à %g s, B de %g à %g s, etc.\n",
+	fmt.Fprintf(stderr, "A/B: A = original, B = processed (%s); %g s segments: A from 0 to %g s, B from %g to %g s, etc.\n",
 		label, seconds, seconds, seconds, 2*seconds)
 	switch {
 	case gOrig == 0 && gProc == 0:
-		fmt.Fprintln(stderr, "A/B : sonies déjà égales (ou signal silencieux), aucun gain appliqué.")
+		fmt.Fprintln(stderr, "A/B: loudness already equal (or silent signal), no gain applied.")
 	case gOrig < 0:
-		fmt.Fprintf(stderr, "A/B : l'original est plus fort que le traité : gain de %.1f dB appliqué à A pour égaliser la sonie (le traité n'est pas modifié).\n", gOrig)
+		fmt.Fprintf(stderr, "A/B: the original is louder than the processed signal: gain of %.1f dB applied to A to equalize the loudness (the processed signal is not modified).\n", gOrig)
 	default:
-		fmt.Fprintf(stderr, "A/B : le traité est plus fort que l'original : gain de %.1f dB appliqué à B pour égaliser la sonie (l'original n'est pas modifié).\n", gProc)
+		fmt.Fprintf(stderr, "A/B: the processed signal is louder than the original: gain of %.1f dB applied to B to equalize the loudness (the original is not modified).\n", gProc)
 	}
 	mixed := audioprofile.Alternate(audioprofile.ApplyGain(orig, gOrig), audioprofile.ApplyGain(proc, gProc), rate, channels, seconds)
 	return playAB(out, stderr, mixed, rate, channels, seconds, delay, label)
 }
 
-// playAB écrit le flux alterné segment par segment et annonce sur la sortie d'erreur la source
-// en cours (A ou B). Chaque annonce part juste avant l'écriture du segment, et chaque segment est
-// vidé avant le suivant : si la sortie est un pipe vers un lecteur, l'écriture se bloque quand le
-// pipe est plein, ce qui cale l'affichage sur la lecture, à la mémoire tampon du lecteur près
-// (ffplay lit environ 1 s d'avance : -ab-delay retarde l'affichage d'autant).
+// playAB writes the alternating stream segment by segment and announces on the error output the current
+// source (A or B). Each announcement goes out just before the segment is written, and each segment is
+// flushed before the next: if the output is a pipe to a player, the write blocks when the
+// pipe is full, which keeps the display in step with playback, to within the player's buffer
+// (ffplay reads about 1 s ahead: -ab-delay delays the display by as much).
 func playAB(out *bufio.Writer, stderr io.Writer, mixed []byte, rate, channels int, seconds, delay float64, label string) error {
 	step := channels * 2
 	segBytes := audioprofile.SegmentFrames(rate, seconds) * step
@@ -420,7 +420,7 @@ func playAB(out *bufio.Writer, stderr io.Writer, mixed []byte, rate, channels in
 	announce := func(k int, at float64) {
 		name, text, code := "A", "original", "1;36"
 		if k%2 == 1 {
-			name, text, code = "B", "traité ("+label+")", "1;33"
+			name, text, code = "B", "processed ("+label+")", "1;33"
 		}
 		line := fmt.Sprintf("[%d:%04.1f] %s  %s", int(at)/60, at-60*float64(int(at)/60), name, text)
 		if color {
@@ -428,8 +428,8 @@ func playAB(out *bufio.Writer, stderr io.Writer, mixed []byte, rate, channels in
 		}
 		fmt.Fprintln(stderr, line)
 	}
-	// Les annonces retardées passent par une seule goroutine, dans l'ordre : deux annonces proches
-	// ne peuvent pas se doubler.
+	// Announcements that are delayed go through a single goroutine, in order: two close announcements
+	// cannot overtake each other.
 	type due struct {
 		when time.Time
 		k    int
@@ -473,7 +473,7 @@ func playAB(out *bufio.Writer, stderr io.Writer, mixed []byte, rate, channels in
 	return nil
 }
 
-// isTerminal indique si r est un terminal (et non un pipe ou un fichier).
+// isTerminal tells whether r is a terminal (and not a pipe or a file).
 func isTerminal(v any) bool {
 	f, ok := v.(*os.File)
 	if !ok {
@@ -483,8 +483,8 @@ func isTerminal(v any) bool {
 	if err != nil || st.Mode()&os.ModeCharDevice == 0 {
 		return false
 	}
-	// /dev/null est un périphérique caractère, mais pas un terminal : on peut y envoyer la sortie
-	// (utile pour ne garder que la mesure : ... | audioprofile -profile flat -loudness > /dev/null)
+	// /dev/null is a character device, but not a terminal: the output can be sent there
+	// (useful to keep only the measurement: ... | audioprofile -profile flat -loudness > /dev/null)
 	if null, err := os.Stat(os.DevNull); err == nil && os.SameFile(st, null) {
 		return false
 	}

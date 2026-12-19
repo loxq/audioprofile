@@ -5,60 +5,60 @@ import (
 	"math"
 )
 
-// TransientSettings règle le renforçateur de transitoires.
+// TransientSettings configures the transient shaper.
 type TransientSettings struct {
-	// Attack agit sur le début des sons (l'impact d'une grosse caisse, d'une caisse claire, d'une
-	// attaque de médiator), de -1 (attaque aplatie) à +1 (attaque marquée). 0 = inchangé.
+	// Attack acts on the start of sounds (the impact of a kick drum, a snare, a
+	// pick attack), from -1 (flattened attack) to +1 (pronounced attack). 0 = unchanged.
 	Attack float64
-	// Sustain agit sur la queue des sons (la résonance, la tenue, l'ambiance qui suit l'impact),
-	// de -1 (queue raccourcie, son plus sec) à +1 (queue allongée, son plus ample). 0 = inchangé.
+	// Sustain acts on the tail of sounds (the resonance, the hold, the ambience following the impact),
+	// from -1 (shortened tail, drier sound) to +1 (lengthened tail, fuller sound). 0 = unchanged.
 	Sustain float64
 }
 
 const (
-	transientFastAttackMs  = 1.0   // enveloppe rapide : suit le signal de près
-	transientFastReleaseMs = 50.0  //   … et retombe en 50 ms
-	transientSlowAttackMs  = 25.0  // enveloppe lente : n'a pas encore monté au début d'un son
-	transientSlowReleaseMs = 350.0 //   … et retombe bien plus lentement que le signal
-	transientGainSmoothMs  = 0.5   // lissage du gain : pas de craquement
-	transientDeadbandDB    = 2.0   // écart minimal entre les enveloppes pour agir
-	transientMaxDiffDB     = 18.0  // écart pris en compte au plus
-	transientMaxGainDB     = 12.0  // gain ou atténuation maximal
-	transientFloorDBFS     = -70.0 // sous ce niveau (enveloppe lente), rien n'est touché : pas de pompage du bruit de fond
+	transientFastAttackMs  = 1.0   // fast envelope: follows the signal closely
+	transientFastReleaseMs = 50.0  //   … and falls in 50 ms
+	transientSlowAttackMs  = 25.0  // slow envelope: has not risen yet at the start of a sound
+	transientSlowReleaseMs = 350.0 //   … and falls much more slowly than the signal
+	transientGainSmoothMs  = 0.5   // gain smoothing: no crackle
+	transientDeadbandDB    = 2.0   // minimum gap between the envelopes to act
+	transientMaxDiffDB     = 18.0  // largest gap taken into account
+	transientMaxGainDB     = 12.0  // maximum boost or cut
+	transientFloorDBFS     = -70.0 // below this level (slow envelope), nothing is touched: no pumping of the noise floor
 )
 
-// TransientShaper renvoie un flux PCM (s16le, entrelacé) dont les transitoires sont renforcés ou
-// adoucis, sans seuil : l'effet suit la forme des sons, pas leur niveau.
+// TransientShaper returns a PCM stream (s16le, interleaved) whose transients are boosted or
+// softened, with no threshold: the effect follows the shape of sounds, not their level.
 //
-// Deux enveloppes du niveau crête sont comparées. L'enveloppe rapide monte en 1 ms et retombe en
-// 80 ms ; la lente monte en 25 ms et retombe en 350 ms. Au début d'un son, la rapide devance la
-// lente : c'est l'attaque. Pendant la queue d'un son qui s'éteint, la lente reste au-dessus de la
-// rapide : c'est la tenue. Le gain en dB est proportionnel à cet écart :
+// Two envelopes of the peak level are compared. The fast envelope rises in 1 ms and falls in
+// 80 ms; the slow one rises in 25 ms and falls in 350 ms. At the start of a sound, the fast one leads the
+// slow one: that is the attack. During the tail of a fading sound, the slow one stays above the
+// fast one: that is the sustain. The gain in dB is proportional to this gap:
 //
-//	gain = Attack × écart(rapide au-dessus de lente) + Sustain × écart(lente au-dessus de rapide)
+//	gain = Attack × gap(fast above slow) + Sustain × gap(slow above fast)
 //
-// Attack = +1 double donc, en dB, l'avance de l'attaque sur le corps du son ; Attack = −1 la
-// supprime. Comme on compare deux enveloppes d'un même signal, le résultat ne dépend pas du
-// niveau d'entrée : le même coup de caisse claire est traité de la même façon à −30 et à −12 dBFS.
+// Attack = +1 therefore doubles, in dB, the lead of the attack over the body of the sound; Attack = −1
+// removes it. Since two envelopes of the same signal are compared, the result does not depend on the
+// input level: the same snare hit is treated the same way at −30 and at −12 dBFS.
 //
-// Un son stable (un sinus, une note tenue) n'est pas touché : sous 2 dB d'écart entre les
-// enveloppes, aucun gain n'est appliqué (« zone morte », qui absorbe l'ondulation de l'enveloppe
-// des très basses fréquences). Le gain est limité à ±12 dB et lissé sur 2 ms. Il n'agit pas sous
-// −70 dBFS (enveloppe lente), pour ne pas faire pomper le bruit de fond.
+// A steady sound (a sine, a held note) is not touched: under a 2 dB gap between the
+// envelopes, no gain is applied (a "dead zone", which absorbs the envelope ripple
+// of very low frequencies). The gain is limited to ±12 dB and smoothed over 2 ms. It does not act below
+// −70 dBFS (slow envelope), so as not to make the noise floor pump.
 //
-// Le niveau est détecté sur le canal le plus fort et le même gain s'applique à tous les canaux
-// (détection liée) : l'image stéréo ne bouge pas. Comme l'attaque est renforcée sans compensation,
-// les pics peuvent grimper : un plafond doux (genou à 0,8) arrondit ceux qui dépasseraient la
-// pleine échelle. Sur un master très fort, dont les pics sont déjà à 0 dBFS, il n'y a donc presque
-// rien à gagner sur l'attaque.
+// The level is detected on the loudest channel and the same gain applies to all channels
+// (linked detection): the stereo image does not move. Since the attack is boosted without compensation,
+// the peaks can climb: a soft ceiling (knee at 0.8) rounds those that would exceed
+// full scale. On a very loud master, whose peaks are already at 0 dBFS, there is therefore almost
+// nothing to gain on the attack.
 //
-// Les valeurs de Attack et Sustain sont ramenées dans [-1, 1] (NaN compte pour 0). Si les deux
-// sont nulles, ou si sampleRate <= 0, le flux est renvoyé tel quel.
+// The values of Attack and Sustain are clamped to [-1, 1] (NaN counts as 0). If both
+// are zero, or if sampleRate <= 0, the stream is returned as is.
 func TransientShaper(src io.Reader, sampleRate, channels int, s TransientSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
 
-// stage construit l'étage du renforçateur de transitoires (nil s'il est sans effet).
+// stage builds the transient shaper stage (nil if it has no effect).
 func (s TransientSettings) stage(fs float64, channels int) frameStage {
 	clamp := func(v float64) float64 {
 		if math.IsNaN(v) {
@@ -84,13 +84,13 @@ type transient struct {
 	attack, sustain            float64
 	fastA, fastR, slowA, slowR float64
 	smooth                     float64
-	floor                      float64 // amplitude sous laquelle l'enveloppe lente n'autorise aucun gain
-	fast, slow                 float64 // enveloppes (échelle int16)
-	gainDB                     float64 // gain lissé
+	floor                      float64 // amplitude below which the slow envelope allows no gain
+	fast, slow                 float64 // envelopes (int16 scale)
+	gainDB                     float64 // smoothed gain
 }
 
-// follow fait suivre à env le niveau x, avec le coefficient d'attaque quand x monte et de
-// relâchement quand il baisse.
+// follow makes env follow the level x, with the attack coefficient when x rises and the
+// release coefficient when it falls.
 func follow(env, x, a, r float64) float64 {
 	if x > env {
 		return a*env + (1-a)*x
@@ -108,7 +108,7 @@ func (t *transient) apply(frame []float64) {
 
 	target := 0.0
 	if t.slow > t.floor && t.fast > 0 {
-		diff := 20 * math.Log10(t.fast/t.slow) // > 0 : début d'un son ; < 0 : queue d'un son
+		diff := 20 * math.Log10(t.fast/t.slow) // > 0: start of a sound; < 0: tail of a sound
 		switch {
 		case diff > transientDeadbandDB:
 			target = t.attack * math.Min(diff-transientDeadbandDB, transientMaxDiffDB)

@@ -5,60 +5,60 @@ import (
 	"math"
 )
 
-// MultibandSettings décrit un compresseur multibande.
+// MultibandSettings describes a multiband compressor.
 type MultibandSettings struct {
-	// Crossovers donne les fréquences de séparation en Hz, strictement croissantes :
-	// n fréquences découpent le spectre en n+1 bandes.
+	// Crossovers gives the split frequencies in Hz, strictly increasing:
+	// n frequencies cut the spectrum into n+1 bands.
 	Crossovers []float64
-	// Bands donne le compresseur de chaque bande, de la plus grave à la plus aiguë :
-	// len(Bands) doit valoir len(Crossovers)+1. Un compresseur sans effet (ratio ≤ 1 et
-	// compensation nulle) laisse sa bande intacte.
+	// Bands gives the compressor of each band, from lowest to highest:
+	// len(Bands) must equal len(Crossovers)+1. A compressor with no effect (ratio ≤ 1 and
+	// zero makeup) leaves its band intact.
 	Bands []CompressorSettings
 }
 
-// MultibandCompressor renvoie un flux PCM (s16le, entrelacé) dont chaque bande
-// de fréquences est compressée séparément : les basses fortes ne font plus
-// « pomper » les aigus, comme avec un compresseur large bande.
+// MultibandCompressor returns a PCM stream (s16le, interleaved) in which each frequency
+// band is compressed separately: loud bass no longer makes the treble
+// "pump", as it would with a wideband compressor.
 //
-// Le spectre est découpé par des filtres de Linkwitz-Riley d'ordre 4 (deux
-// Butterworth en cascade de chaque côté, −6 dB à la fréquence de séparation).
-// Avec trois séparations ou plus, les bandes graves traversent en plus un filtre
-// passe-tout aux séparations plus hautes, de sorte que la somme des bandes garde
-// un module plat : sans compression, la réponse est plate à ±0,1 dB (seule la
-// phase tourne). Les filtres sont à phase minimale, pas à phase linéaire.
+// The spectrum is split by 4th-order Linkwitz-Riley filters (two
+// cascaded Butterworths on each side, −6 dB at the crossover frequency).
+// With three crossovers or more, the low bands also go through an
+// all-pass filter at the higher crossovers, so that the sum of the bands keeps
+// a flat magnitude: without compression, the response is flat to ±0.1 dB (only the
+// phase rotates). The filters are minimum-phase, not linear-phase.
 //
-// Dans chaque bande, le niveau est détecté sur le canal le plus fort et le même
-// gain est appliqué à tous les canaux (détection liée, comme Compressor).
+// In each band, the level is detected on the loudest channel and the same
+// gain is applied to all channels (linked detection, like Compressor).
 //
-// Le flux est renvoyé tel quel si sampleRate <= 0, si len(Bands) != len(Crossovers)+1,
-// si les séparations ne sont pas strictement croissantes et comprises entre 0 et
-// la fréquence de Nyquist, ou si aucune bande n'a d'effet.
+// The stream is returned as is if sampleRate <= 0, if len(Bands) != len(Crossovers)+1,
+// if the crossovers are not strictly increasing and between 0 and
+// the Nyquist frequency, or if no band has any effect.
 func MultibandCompressor(src io.Reader, sampleRate, channels int, s MultibandSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{multi: &s})
 }
 
-// lr4 est un filtre de Linkwitz-Riley d'ordre 4 : deux Butterworth d'ordre 2 en cascade.
+// lr4 is a 4th-order Linkwitz-Riley filter: two cascaded 2nd-order Butterworths.
 type lr4 [2]biquad
 
 func newLR4(c coeffs) lr4 { return lr4{{coef: c}, {coef: c}} }
 
 func (f *lr4) process(x float64) float64 { return f[1].process(f[0].process(x)) }
 
-// bandSplitter découpe un canal en bandes et les recompose.
+// bandSplitter splits a channel into bands and recombines them.
 type bandSplitter struct {
-	lp, hp []lr4   // séparation à chaque fréquence : lp[j] garde la bande j, hp[j] passe au reste
-	ap     [][]lr4 // ap[i][k] : moitié basse du passe-tout appliqué à la bande i à la séparation i+1+k
-	aph    [][]lr4 // ... et sa moitié haute (basse + haute = passe-tout)
+	lp, hp []lr4   // split at each frequency: lp[j] keeps band j, hp[j] goes on to the rest
+	ap     [][]lr4 // ap[i][k]: low half of the all-pass applied to band i at crossover i+1+k
+	aph    [][]lr4 // ... and its high half (low + high = all-pass)
 }
 
-// multiband compresse chaque bande d'un flux multicanal.
+// multiband compresses each band of a multichannel stream.
 type multiband struct {
-	split []bandSplitter // un par canal
-	comps []*compressor  // un par bande (nil = bande intacte)
-	sig   [][]float64    // sig[bande][canal] : tampon de travail
+	split []bandSplitter // one per channel
+	comps []*compressor  // one per band (nil = band left intact)
+	sig   [][]float64    // sig[band][channel]: work buffer
 }
 
-// newMultiband renvoie nil si la configuration est invalide ou sans effet.
+// newMultiband returns nil if the configuration is invalid or has no effect.
 func newMultiband(fs float64, channels int, s *MultibandSettings) *multiband {
 	if s == nil || fs <= 0 || channels < 1 || len(s.Bands) != len(s.Crossovers)+1 || len(s.Bands) < 2 {
 		return nil
@@ -101,7 +101,7 @@ func newMultiband(fs float64, channels int, s *MultibandSettings) *multiband {
 	return m
 }
 
-// apply traite une trame (un échantillon par canal, échelle int16) sur place.
+// apply processes a frame (one sample per channel, int16 scale) in place.
 func (m *multiband) apply(frame []float64) {
 	n := len(m.comps) - 1
 	for ch, x := range frame {
@@ -110,7 +110,7 @@ func (m *multiband) apply(frame []float64) {
 		for i := 0; i < n; i++ {
 			low := sp.lp[i].process(rest)
 			rest = sp.hp[i].process(rest)
-			for k := range sp.ap[i] { // passe-tout des séparations plus hautes
+			for k := range sp.ap[i] { // all-pass of the higher crossovers
 				low = sp.ap[i][k].process(low) + sp.aph[i][k].process(low)
 			}
 			m.sig[i][ch] = low
@@ -131,7 +131,7 @@ func (m *multiband) apply(frame []float64) {
 	}
 }
 
-// scaleMultiband met un réglage multibande à l'échelle d'une intensité (voir scaleCompression).
+// scaleMultiband scales a multiband setting to an intensity (see scaleCompression).
 func scaleMultiband(s MultibandSettings, intensity float64) MultibandSettings {
 	bands := make([]CompressorSettings, len(s.Bands))
 	for i, c := range s.Bands {

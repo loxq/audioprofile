@@ -6,20 +6,20 @@ import (
 )
 
 const (
-	// abCrossfadeMs est la durée du fondu enchaîné entre deux segments d'Alternate :
-	// assez long pour éviter un clic (les deux flux n'ont pas la même phase), assez court
-	// pour ne pas gêner la comparaison.
+	// abCrossfadeMs is the duration of the crossfade between two Alternate segments:
+	// long enough to avoid a click (the two streams do not have the same phase), short enough
+	// not to get in the way of the comparison.
 	abCrossfadeMs = 15.0
 
-	levelWindowMs  = 100.0 // fenêtre de mesure du niveau
-	levelGateDBFS  = -60.0 // les fenêtres plus faibles (silence numérique, fin de fondu) ne comptent pas
+	levelWindowMs  = 100.0 // level measurement window
+	levelGateDBFS  = -60.0 // quieter windows (digital silence, end of a fade) do not count
 	silenceLevelDB = -200.0
 )
 
-// matchLevels donne le niveau (en dB) de chacun des deux signaux, par la même mesure : la
-// sonie intégrée en LUFS (voir MeasureLoudness) quand les deux ont au moins 400 ms de signal
-// audible, sinon le niveau efficace (rmsLevelDB), qui marche aussi sur un extrait très court.
-// Un signal silencieux donne silenceLevelDB.
+// matchLevels gives the level (in dB) of each of the two signals, by the same measurement: the
+// integrated loudness in LUFS (see MeasureLoudness) when both have at least 400 ms of
+// audible signal, otherwise the RMS level (rmsLevelDB), which also works on a very short excerpt.
+// A silent signal gives silenceLevelDB.
 func matchLevels(original, processed []byte, sampleRate, channels int) (lo, lp float64) {
 	a, errA := MeasureLoudness(bytes.NewReader(original), sampleRate, channels)
 	b, errB := MeasureLoudness(bytes.NewReader(processed), sampleRate, channels)
@@ -29,8 +29,8 @@ func matchLevels(original, processed []byte, sampleRate, channels int) (lo, lp f
 	return rmsLevelDB(original, sampleRate, channels), rmsLevelDB(processed, sampleRate, channels)
 }
 
-// rmsLevelDB est le niveau efficace (RMS, en dBFS) de la moyenne des fenêtres de
-// 100 ms qui dépassent −60 dBFS.
+// rmsLevelDB is the RMS level (in dBFS) of the average of the 100 ms windows
+// that exceed −60 dBFS.
 func rmsLevelDB(pcm []byte, sampleRate, channels int) float64 {
 	if sampleRate <= 0 || channels < 1 {
 		return silenceLevelDB
@@ -66,15 +66,15 @@ func rmsLevelDB(pcm []byte, sampleRate, channels int) float64 {
 	return 10 * math.Log10(sum/float64(kept)/(32768*32768))
 }
 
-// MatchGains renvoie les gains (en dB, <= 0) à appliquer à l'original et au signal traité
-// pour qu'ils aient la même sonie (LUFS intégrés, pondération K de l'UIT-R BS.1770, qui suit
-// mieux ce qu'on entend que le niveau efficace). On atténue toujours le plus fort et on ne
-// relève jamais l'autre : aucun risque d'écrêtage. Les signaux silencieux ne reçoivent aucun
-// gain. Sur un extrait de moins de 400 ms, qui n'a pas de sonie intégrée, la mesure retombe
-// sur le niveau efficace.
+// MatchGains returns the gains (in dB, <= 0) to apply to the original and to the processed signal
+// so that they have the same loudness (integrated LUFS, K-weighting of ITU-R BS.1770, which follows
+// what is heard better than the RMS level). The louder one is always attenuated and the other is never
+// raised: no risk of clipping. Silent signals receive no
+// gain. On an excerpt of less than 400 ms, which has no integrated loudness, the measurement falls back
+// on the RMS level.
 //
-// Comparer deux sons à des niveaux différents est trompeur : le plus fort paraît toujours
-// « meilleur ». C'est pourquoi la commande -ab égalise les niveaux avant d'alterner.
+// Comparing two sounds at different levels is misleading: the louder one always seems
+// "better". That is why the -ab command equalizes levels before alternating.
 func MatchGains(original, processed []byte, sampleRate, channels int) (originalDB, processedDB float64) {
 	lo, lp := matchLevels(original, processed, sampleRate, channels)
 	if lo <= silenceLevelDB || lp <= silenceLevelDB {
@@ -86,8 +86,8 @@ func MatchGains(original, processed []byte, sampleRate, channels int) (originalD
 	return 0, lo - lp
 }
 
-// ApplyGain renvoie une copie du signal PCM (s16le) multipliée par gainDB, arrondie et
-// écrêtée à l'échelle 16 bits. Un gain de 0 dB renvoie le signal à l'identique.
+// ApplyGain returns a copy of the PCM signal (s16le) multiplied by gainDB, rounded and
+// clipped to the 16-bit scale. A gain of 0 dB returns the signal unchanged.
 func ApplyGain(pcm []byte, gainDB float64) []byte {
 	out := make([]byte, len(pcm)-len(pcm)%bytesPerSm)
 	if gainDB == 0 || math.IsNaN(gainDB) {
@@ -104,9 +104,9 @@ func ApplyGain(pcm []byte, gainDB float64) []byte {
 	return out
 }
 
-// SegmentFrames renvoie la longueur, en trames, des segments d'Alternate pour segmentSeconds
-// (au moins 1), ou 0 si sampleRate ou segmentSeconds est invalide. Elle permet à l'appelant de
-// savoir où tombent les changements de source, par exemple pour les annoncer.
+// SegmentFrames returns the length, in frames, of the Alternate segments for segmentSeconds
+// (at least 1), or 0 if sampleRate or segmentSeconds is invalid. It lets the caller
+// know where the source changes fall, for example to announce them.
 func SegmentFrames(sampleRate int, segmentSeconds float64) int {
 	if sampleRate <= 0 || !(segmentSeconds > 0) || math.IsInf(segmentSeconds, 0) {
 		return 0
@@ -118,16 +118,16 @@ func SegmentFrames(sampleRate int, segmentSeconds float64) int {
 	return seg
 }
 
-// Alternate renvoie un flux PCM (s16le, entrelacé) qui alterne entre a et b toutes les
-// segmentSeconds secondes, en commençant par a : a pendant le premier segment, b pendant le
-// deuxième, etc. C'est un vrai A/B : les deux flux sont lus à la même position, la musique
-// ne s'interrompt pas, seule la source change.
+// Alternate returns a PCM stream (s16le, interleaved) that alternates between a and b every
+// segmentSeconds seconds, starting with a: a during the first segment, b during the
+// second, etc. It is a true A/B: both streams are read at the same position, the music
+// does not stop, only the source changes.
 //
-// Chaque changement est un fondu enchaîné linéaire de 15 ms (gain constant : a et b sont la
-// même musique, un fondu à puissance constante ajouterait 3 dB), ce qui évite le clic.
+// Each change is a 15 ms linear crossfade (constant gain: a and b are the
+// same music, a constant-power fade would add 3 dB), which avoids the click.
 //
-// La sortie a la longueur du plus court des deux flux, arrondie à une trame entière. Elle
-// renvoie a tel quel si sampleRate <= 0, channels < 1 ou segmentSeconds <= 0.
+// The output has the length of the shorter of the two streams, rounded to a whole frame. It
+// returns a as is if sampleRate <= 0, channels < 1 or segmentSeconds <= 0.
 func Alternate(a, b []byte, sampleRate, channels int, segmentSeconds float64) []byte {
 	step := channels * bytesPerSm
 	if sampleRate <= 0 || channels < 1 || !(segmentSeconds > 0) || math.IsInf(segmentSeconds, 0) {
@@ -141,20 +141,20 @@ func Alternate(a, b []byte, sampleRate, channels int, segmentSeconds float64) []
 	seg := SegmentFrames(sampleRate, segmentSeconds)
 	fade := int(math.Round(abCrossfadeMs / 1000 * float64(sampleRate)))
 	if fade > seg {
-		fade = seg // un fondu ne déborde pas sur le segment suivant
+		fade = seg // a fade does not spill over onto the next segment
 	}
 	out := make([]byte, frames*step)
 	src := [2][]byte{a, b}
 	half := fade / 2
 	for i := 0; i < frames; i++ {
-		// Fondu enchaîné centré sur chaque frontière de segment m*seg (m >= 1) : de
-		// m*seg - fade/2 (inclus) à m*seg + fade - fade/2 (exclu). Les fenêtres ne se
-		// chevauchent pas, puisque fade <= seg.
-		cur, w := (i/seg)%2, 1.0 // source courante et son poids
+		// Crossfade centered on each segment boundary m*seg (m >= 1): from
+		// m*seg - fade/2 (inclusive) to m*seg + fade - fade/2 (exclusive). The windows do not
+		// overlap, since fade <= seg.
+		cur, w := (i/seg)%2, 1.0 // current source and its weight
 		if m := (i + half) / seg; m >= 1 && fade > 0 {
 			if offset := i - m*seg; offset < fade-half {
 				cur = m % 2
-				w = (float64(offset+half) + 0.5) / float64(fade) // 0 → 1 : de l'ancienne source à la nouvelle
+				w = (float64(offset+half) + 0.5) / float64(fade) // 0 → 1: from the old source to the new one
 			}
 		}
 		for c := 0; c < channels; c++ {

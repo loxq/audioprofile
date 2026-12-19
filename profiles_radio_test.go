@@ -32,27 +32,27 @@ func TestRadioProfilesExist(t *testing.T) {
 		RadioTalk: "radio-talk", RadioGold: "radio-gold", RadioNatural: "radio-natural",
 	}
 	if got := len(radioProfiles()); got != len(want) {
-		t.Fatalf("%d profils radio, attendu %d", got, len(want))
+		t.Fatalf("%d radio profiles, want %d", got, len(want))
 	}
 	for p, name := range want {
 		if p.String() != name {
-			t.Errorf("%d : nom %q, attendu %q", int(p), p.String(), name)
+			t.Errorf("%d: nom %q, want %q", int(p), p.String(), name)
 		}
 		if got, ok := ParseProfile(name); !ok || got != p {
 			t.Errorf("ParseProfile(%q) = %v, %v", name, got, ok)
 		}
 		if profileRadio[p].limit == nil || profileRadio[p].multi == nil {
-			t.Errorf("%v : multibande et limiteur attendus", p)
+			t.Errorf("%v: multiband and limiter wanted", p)
 		}
 	}
-	// les valeurs des profils existants ne bougent pas : les nouveaux sont ajoutés à la suite
+	// the values of the existing profiles do not move: new ones are added at the end
 	if Tube != 9 || RadioHits != 10 {
-		t.Errorf("Tube = %d, RadioHits = %d : les constantes existantes ne doivent pas changer", Tube, RadioHits)
+		t.Errorf("Tube = %d, RadioHits = %d: the existing constants must not change", Tube, RadioHits)
 	}
 }
 
-// Niveau d'un sinus à −18 dBFS : les profils radio sont plus forts que l'entrée
-// (compensation de l'AGC et des bandes), dans la fourchette mesurée pour chacun.
+// Level of a sine at −18 dBFS: the radio profiles are louder than the input
+// (AGC and band makeup), within the measured range for each.
 func TestRadioProfilesAreLouder(t *testing.T) {
 	const fs = 44100
 	in := tone(1000, ampOf(-18), fs, 2*fs)
@@ -61,15 +61,15 @@ func TestRadioProfilesAreLouder(t *testing.T) {
 		RadioTalk: {5, 10}, RadioGold: {3, 8}, RadioNatural: {1, 6},
 	} {
 		got := 20 * math.Log10(rms(applyP(t, in, fs, 1, p, 1))/rms(in))
-		t.Logf("%-14v : %+.2f dB", p, got)
+		t.Logf("%-14v: %+.2f dB", p, got)
 		if got < rng[0] || got > rng[1] {
-			t.Errorf("%v : niveau %+.2f dB, attendu entre %+.0f et %+.0f", p, got, rng[0], rng[1])
+			t.Errorf("%v: level %+.2f dB, want between %+.0f and %+.0f", p, got, rng[0], rng[1])
 		}
 	}
 }
 
-// Quelle que soit la fréquence, l'intensité ou le nombre de canaux, aucune crête
-// ne dépasse le plafond de −1 dBFS, même avec un signal à pleine échelle.
+// Whatever the frequency, the intensity or the number of channels, no peak
+// exceeds the −1 dBFS ceiling, even with a full-scale signal.
 func TestRadioProfilesNeverExceedCeiling(t *testing.T) {
 	const fs = 44100
 	max := ceilingAmp(radioCeilingDB) + 0.5
@@ -78,12 +78,12 @@ func TestRadioProfilesNeverExceedCeiling(t *testing.T) {
 			for _, f := range []float64{40, 100, 400, 1000, 3000, 8000, 15000} {
 				mono := tone(f, ampOf(-0.1), fs, fs/2)
 				if got := maxAbs(samples(applyP(t, mono, fs, 1, p, intensity))); got > max {
-					t.Fatalf("%v mono @%.0f Hz i=%.1f : crête %.0f > %.1f", p, f, intensity, got, max)
+					t.Fatalf("%v mono @%.0f Hz i=%.1f: peak %.0f > %.1f", p, f, intensity, got, max)
 				}
 				st := stereoPCM(fs/2, sineFn(f, ampOf(-0.1), fs), sineFn(f*1.5, ampOf(-0.1), fs))
 				out := applyP(t, st, fs, 2, p, intensity)
 				if got := math.Max(maxAbs(channel(out, 0)), maxAbs(channel(out, 1))); got > max {
-					t.Fatalf("%v stéréo @%.0f Hz i=%.1f : crête %.0f > %.1f", p, f, intensity, got, max)
+					t.Fatalf("%v stereo @%.0f Hz i=%.1f: peak %.0f > %.1f", p, f, intensity, got, max)
 				}
 			}
 		}
@@ -96,34 +96,34 @@ func TestRadioProfilesKeepLengthAndIdentityAtZero(t *testing.T) {
 	for _, p := range radioProfiles() {
 		for _, intensity := range []float64{0, -1, math.NaN()} {
 			if out := applyP(t, in, fs, 2, p, intensity); !bytes.Equal(out, in) {
-				t.Errorf("%v intensité %v : le signal doit rester intact", p, intensity)
+				t.Errorf("%v intensity %v: the signal must stay intact", p, intensity)
 			}
 		}
 		out := applyP(t, in, fs, 2, p, 1)
 		if len(out) != len(in) {
-			t.Errorf("%v : longueur %d, attendu %d", p, len(out), len(in))
+			t.Errorf("%v: length %d, want %d", p, len(out), len(in))
 		}
 		if bytes.Equal(out, in) {
-			t.Errorf("%v doit modifier le signal", p)
+			t.Errorf("%v must modify the signal", p)
 		}
 	}
 }
 
-// Sans EQ, un profil radio (ici Natural) agit tout de même : le garde-fou de
-// ApplyProfile ne doit pas le confondre avec Flat.
+// Without EQ, a radio profile (here Natural) still acts: the safeguard of
+// ApplyProfile must not confuse it with Flat.
 func TestRadioNaturalHasNoBandsButActs(t *testing.T) {
 	if len(RadioNatural.Bands()) != 0 {
-		t.Skip("RadioNatural a désormais une égalisation")
+		t.Skip("RadioNatural now has an equalization")
 	}
 	const fs = 44100
 	in := tone(1000, ampOf(-10), fs, fs)
 	if bytes.Equal(applyP(t, in, fs, 1, RadioNatural, 1), in) {
-		t.Error("RadioNatural doit modifier le signal même sans égalisation")
+		t.Error("RadioNatural must modify the signal even without equalization")
 	}
 }
 
-// Élargissement : le rapport côté/milieu monte à 3 kHz pour les profils larges,
-// reste quasi identique pour Talk (image centrée) et ne bouge pas dans les basses.
+// Widening: the side/mid ratio rises at 3 kHz for the wide profiles,
+// stays almost identical for Talk (centered image) and does not move in the bass.
 func TestRadioProfilesWidenAboveBassOnly(t *testing.T) {
 	const fs = 44100
 	sideMid := func(p Profile, freq float64) float64 {
@@ -131,25 +131,25 @@ func TestRadioProfilesWidenAboveBassOnly(t *testing.T) {
 		m, s := midSide(t, applyP(t, in, fs, 2, p, 1), freq, fs)
 		return s / m
 	}
-	for _, p := range []Profile{RadioHits, RadioUrban} { // pas de saturation : seul l'élargissement change S/M
+	for _, p := range []Profile{RadioHits, RadioUrban} { // no saturation: only the widening changes S/M
 		r3k := sideMid(p, 3000) / (3000.0 / 5000.0)
 		r60 := sideMid(p, 60) / (3000.0 / 5000.0)
 		w := profileRadio[p].width
-		t.Logf("%v : S/M ×%.2f à 3 kHz, ×%.2f à 60 Hz (largeur %.2f)", p, r3k, r60, w)
+		t.Logf("%v: S/M ×%.2f at 3 kHz, ×%.2f at 60 Hz (width %.2f)", p, r3k, r60, w)
 		if math.Abs(r3k/w-1) > 0.1 {
-			t.Errorf("%v : S/M ×%.2f à 3 kHz, attendu ≈ ×%.2f", p, r3k, w)
+			t.Errorf("%v: S/M ×%.2f at 3 kHz, want ≈ ×%.2f", p, r3k, w)
 		}
 		if math.Abs(20*math.Log10(r60)) > 1.5 {
-			t.Errorf("%v : S/M ×%.2f à 60 Hz, les basses doivent rester au centre", p, r60)
+			t.Errorf("%v: S/M ×%.2f at 60 Hz, the bass must stay centered", p, r60)
 		}
 	}
 	if r := sideMid(RadioTalk, 3000) / (3000.0 / 5000.0); math.Abs(r-1) > 0.05 {
-		t.Errorf("RadioTalk : S/M ×%.2f, l'image doit rester inchangée", r)
+		t.Errorf("RadioTalk: S/M ×%.2f, the image must stay unchanged", r)
 	}
 }
 
-// Les profils radio réduisent la dynamique à court terme moins que le plafond ne
-// l'impose : un passage faible reste plus faible qu'un passage fort.
+// The radio profiles reduce the short-term dynamics less than the ceiling
+// would force: a quiet passage stays quieter than a loud one.
 func TestRadioProfilesKeepSomeDynamics(t *testing.T) {
 	const fs = 44100
 	quiet := tone(1000, ampOf(-30), fs, 2*fs)
@@ -160,28 +160,28 @@ func TestRadioProfilesKeepSomeDynamics(t *testing.T) {
 		half := len(out) / 2
 		inRange := 22.0 // −8 − (−30)
 		outRange := 20 * math.Log10(rms(out[half:])/rms(out[:half]))
-		t.Logf("%-14v : 22 dB d'écart en entrée → %.1f dB en sortie", p, outRange)
+		t.Logf("%-14v: 22 dB gap at the input → %.1f dB at the output", p, outRange)
 		if outRange < 4 {
-			t.Errorf("%v : écart %.1f dB entre faible et fort, la dynamique est écrasée", p, outRange)
+			t.Errorf("%v: gap of %.1f dB between quiet and loud, the dynamics are crushed", p, outRange)
 		}
 		if outRange > inRange {
-			t.Errorf("%v : écart %.1f dB, plus grand qu'en entrée", p, outRange)
+			t.Errorf("%v: gap of %.1f dB, larger than at the input", p, outRange)
 		}
 	}
 }
 
-// Les basses fréquences d'échantillonnage ne font pas échouer : les séparations
-// au-delà de Nyquist désactivent seulement la multibande ; le limiteur agit toujours.
+// Low sample rates do not cause failure: crossovers
+// beyond Nyquist only disable the multiband; the limiter still acts.
 func TestRadioProfilesLowSampleRate(t *testing.T) {
 	const fs = 8000
 	in := tone(500, ampOf(-0.1), fs, fs)
 	for _, p := range radioProfiles() {
 		out := applyP(t, in, fs, 1, p, 1)
 		if len(out) != len(in) {
-			t.Errorf("%v : longueur %d, attendu %d", p, len(out), len(in))
+			t.Errorf("%v: length %d, want %d", p, len(out), len(in))
 		}
 		if got := maxAbs(samples(out)); got > ceilingAmp(radioCeilingDB)+0.5 {
-			t.Errorf("%v : crête %.0f au-delà du plafond", p, got)
+			t.Errorf("%v: peak %.0f beyond the ceiling", p, got)
 		}
 	}
 }

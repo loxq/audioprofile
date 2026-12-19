@@ -9,7 +9,7 @@ import (
 
 func writeCfg(t *testing.T, yml string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "reglages.yaml")
+	p := filepath.Join(t.TempDir(), "settings.yaml")
 	if err := os.WriteFile(p, []byte(yml), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -22,25 +22,25 @@ func TestCLIConfigChangesOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same, _, err := runCLI(t, in, "-config", writeCfg(t, "# vide\n"), "-profile", "rock")
+	same, _, err := runCLI(t, in, "-config", writeCfg(t, "# empty\n"), "-profile", "rock")
 	if err != nil || same != base {
-		t.Errorf("un fichier vide ne doit rien changer (err %v)", err)
+		t.Errorf("an empty file must change nothing (err %v)", err)
 	}
 	changed, _, err := runCLI(t, in, "-config", writeCfg(t, "profiles:\n  rock:\n    bands:\n      - {type: lowshelf, freq: 100, gain: -6}\n"), "-profile", "rock")
 	if err != nil || changed == base {
-		t.Errorf("la configuration doit changer le son (err %v)", err)
+		t.Errorf("the configuration must change the sound (err %v)", err)
 	}
-	// le profil neuf est utilisable, listé, et se règle comme les autres
-	cfg := writeCfg(t, "profiles:\n  mon-rock:\n    base: rock\n    width: 0\n    bands:\n      - {type: lowshelf, freq: 100, gain: -6}\n")
-	mine, _, err := runCLI(t, in, "-config", cfg, "-profile", "mon-rock")
+	// the new profile is usable, listed, and tuned like the others
+	cfg := writeCfg(t, "profiles:\n  my-rock:\n    base: rock\n    width: 0\n    bands:\n      - {type: lowshelf, freq: 100, gain: -6}\n")
+	mine, _, err := runCLI(t, in, "-config", cfg, "-profile", "my-rock")
 	if err != nil || mine != changed {
-		t.Errorf("mon-rock doit valoir le rock modifié (err %v)", err)
+		t.Errorf("my-rock must equal the modified rock (err %v)", err)
 	}
-	if list, _, _ := runCLI(t, nil, "-config", cfg, "-list"); !strings.Contains(list, "mon-rock\n") || !strings.Contains(list, "rock\n") {
-		t.Errorf("-list : %q", list)
+	if list, _, _ := runCLI(t, nil, "-config", cfg, "-list"); !strings.Contains(list, "my-rock\n") || !strings.Contains(list, "rock\n") {
+		t.Errorf("-list: %q", list)
 	}
-	if _, _, err = runCLI(t, in, "-profile", "mon-rock"); err == nil || !strings.Contains(err.Error(), "inconnu") {
-		t.Errorf("sans le fichier, mon-rock est inconnu (err %v)", err)
+	if _, _, err = runCLI(t, in, "-profile", "my-rock"); err == nil || !strings.Contains(err.Error(), "unknown") {
+		t.Errorf("without the file, my-rock is unknown (err %v)", err)
 	}
 }
 
@@ -50,25 +50,25 @@ func TestCLIConfigAmpAndFX(t *testing.T) {
 	base, _, _ := runCLI(t, in, "-amp", "clean")
 	loud, _, err := runCLI(t, in, "-config", cfg, "-amp", "clean")
 	if err != nil || loud == base {
-		t.Errorf("le drive du fichier doit changer l'ampli (err %v)", err)
+		t.Errorf("the drive of the file must change the amp (err %v)", err)
 	}
 	plain, _, _ := runCLI(t, in, "-fx", "lpf:freq=500")
 	viaCfg, _, err := runCLI(t, in, "-config", cfg, "-fx", "lpf")
 	if err != nil || viaCfg != plain {
-		t.Errorf("-fx lpf avec freq par défaut du fichier = -fx lpf:freq=500 (err %v)", err)
+		t.Errorf("-fx lpf with the file's default freq = -fx lpf:freq=500 (err %v)", err)
 	}
 }
 
 func TestCLIConfigErrors(t *testing.T) {
 	in := pcm(60, 1000, 2)
 	if _, _, err := runCLI(t, in, "-config", writeCfg(t, "profiles:\n  rock: {bogus: 1}\n"), "-profile", "rock"); err == nil || !strings.Contains(err.Error(), "bogus") {
-		t.Errorf("clé inconnue : %v", err)
+		t.Errorf("unknown key: %v", err)
 	}
 	if _, _, err := runCLI(t, in, "-config", writeCfg(t, "profiles:\n  rock:\n    compression: {ratio: 500}\n"), "-profile", "pop"); err == nil || !strings.Contains(err.Error(), "ratio") {
-		t.Errorf("un profil invalide du fichier est refusé même s'il n'est pas utilisé : %v", err)
+		t.Errorf("an invalid profile in the file is refused even if it is not used: %v", err)
 	}
-	if _, _, err := runCLI(t, in, "-config", "/nulle/part.yaml", "-profile", "rock"); err == nil {
-		t.Error("fichier absent")
+	if _, _, err := runCLI(t, in, "-config", "/nowhere/missing.yaml", "-profile", "rock"); err == nil {
+		t.Error("missing file")
 	}
 }
 
@@ -79,12 +79,12 @@ func TestCLIDumpConfig(t *testing.T) {
 	}
 	for _, want := range []string{"profiles:", "radio-hits:", "amps:", "crunch:", "fx:", "delay:"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("-dump-config : %q absent", want)
+			t.Errorf("-dump-config: %q missing", want)
 		}
 	}
-	// avec un fichier, le dump montre les valeurs effectives
+	// with a file, the dump shows the effective values
 	out, _, err = runCLI(t, nil, "-config", writeCfg(t, "profiles:\n  rock:\n    saturation: {drive: 11}\n"), "-dump-config")
 	if err != nil || !strings.Contains(out, "drive: 11") {
-		t.Errorf("-dump-config doit refléter le fichier (err %v)", err)
+		t.Errorf("-dump-config must reflect the file (err %v)", err)
 	}
 }

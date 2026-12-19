@@ -21,24 +21,24 @@ func TestLoFiNoEffectIsBitExact(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -12, 200, 80), pluck(fs, -14, 300, 60))
 	for name, s := range map[string]LoFiSettings{
-		"vide":                       {},
-		"valeurs négatives":          {LowCutHz: -5, HighCutHz: -9, Bits: -3, SampleRateHz: -1, Wobble: -1, DriveDB: -2, Crackle: -1, Hiss: -1},
-		"NaN":                        {LowCutHz: math.NaN(), HighCutHz: math.NaN(), SampleRateHz: math.NaN(), Wobble: math.NaN(), DriveDB: math.NaN(), Crackle: math.NaN(), Hiss: math.NaN()},
-		"16 bits":                    {Bits: 16},
-		"fréquence >= celle du flux": {SampleRateHz: 44100},
-		"coupures >= Nyquist":        {LowCutHz: 30000, HighCutHz: 30000},
+		"vide":                      {},
+		"negative values":           {LowCutHz: -5, HighCutHz: -9, Bits: -3, SampleRateHz: -1, Wobble: -1, DriveDB: -2, Crackle: -1, Hiss: -1},
+		"NaN":                       {LowCutHz: math.NaN(), HighCutHz: math.NaN(), SampleRateHz: math.NaN(), Wobble: math.NaN(), DriveDB: math.NaN(), Crackle: math.NaN(), Hiss: math.NaN()},
+		"16 bits":                   {Bits: 16},
+		"frequency >= the stream's": {SampleRateHz: 44100},
+		"coupures >= Nyquist":       {LowCutHz: 30000, HighCutHz: 30000},
 	} {
 		if out := lofiRun(t, in, 2, s); !bytes.Equal(in, out) {
-			t.Errorf("%s : le signal doit rester intact", name)
+			t.Errorf("%s: the signal must stay intact", name)
 		}
 	}
 	if out, _ := io.ReadAll(LoFi(bytes.NewReader(in), 0, 2, LoFiSettings{Bits: 8})); !bytes.Equal(in, out) {
-		t.Error("sampleRate 0 : le signal doit rester intact")
+		t.Error("sampleRate 0: the signal must stay intact")
 	}
 }
 
-// Quantification seule : chaque échantillon est un multiple du pas, et le rapport signal / bruit suit 6,02 × bits − 4,26 dB
-// pour un sinus à −6 dBFS (6,02 × bits + 1,76 dB à pleine échelle).
+// Quantization alone: each sample is a multiple of the step, and the signal-to-noise ratio follows 6.02 × bits − 4.26 dB
+// for a sine at −6 dBFS (6.02 × bits + 1.76 dB at full scale).
 func TestLoFiBitReduction(t *testing.T) {
 	const fs = 44100
 	in := tone(997, ampOf(-6), fs, 2*fs)
@@ -49,22 +49,22 @@ func TestLoFiBitReduction(t *testing.T) {
 		a, o := samples(in), samples(out)
 		for i := range a {
 			if o[i]%step != 0 {
-				t.Fatalf("%d bits : échantillon %d = %d n'est pas un multiple de %d", bits, i, o[i], step)
+				t.Fatalf("%d bits: sample %d = %d is not a multiple of %d", bits, i, o[i], step)
 			}
 			d := float64(o[i]) - float64(a[i])
 			sig += float64(a[i]) * float64(a[i])
 			errE += d * d
 		}
 		snr, want := 10*math.Log10(sig/errE), 6.02*float64(bits)-4.26
-		t.Logf("%d bits : rapport signal / bruit %.1f dB (théorie %.1f dB)", bits, snr, want)
+		t.Logf("%d bits: signal-to-noise ratio %.1f dB (theory %.1f dB)", bits, snr, want)
 		if math.Abs(snr-want) > 3 {
-			t.Errorf("%d bits : %.1f dB, attendu %.1f ± 3", bits, snr, want)
+			t.Errorf("%d bits: %.1f dB, want %.1f ± 3", bits, snr, want)
 		}
 	}
 }
 
-// Réduction de la fréquence d'échantillonnage : valeurs tenues (rapport entier), nombre de changements par seconde
-// (rapport non entier), et repliement des aigus dans le spectre audible.
+// Sample-rate reduction: held values (integer ratio), number of changes per second
+// (non-integer ratio), and aliasing of the treble into the audible spectrum.
 func TestLoFiSampleRateReduction(t *testing.T) {
 	const fs = 44100
 	noise := make([]float64, 2*fs)
@@ -73,14 +73,14 @@ func TestLoFiSampleRateReduction(t *testing.T) {
 		seed = seed*1664525 + 1013904223
 		noise[i] = float64(int16(seed>>16)) / 2
 	}
-	// rapport entier (44 100 → 11 025) : groupes de 4 échantillons identiques
+	// integer ratio (44100 → 11025): groups of 4 identical samples
 	o := samples(lofiRun(t, interleave(noise), 1, LoFiSettings{SampleRateHz: 11025}))
 	for i := range o {
 		if o[i] != o[i-i%4] {
-			t.Fatalf("11 025 Hz : l'échantillon %d diffère du début de son groupe de 4", i)
+			t.Fatalf("11025 Hz: sample %d differs from the start of its group of 4", i)
 		}
 	}
-	// rapport non entier (44 100 → 8 000, soit 5,5125) : environ 8 000 valeurs nouvelles par seconde
+	// non-integer ratio (44100 → 8000, i.e. 5.5125): about 8000 new values per second
 	o = samples(lofiRun(t, interleave(noise), 1, LoFiSettings{SampleRateHz: 8000}))
 	changes := 0
 	for i := 1; i < len(o); i++ {
@@ -89,21 +89,21 @@ func TestLoFiSampleRateReduction(t *testing.T) {
 		}
 	}
 	if per := float64(changes) / 2; math.Abs(per/8000-1) > 0.02 {
-		t.Errorf("8 000 Hz : %.0f valeurs nouvelles par seconde, attendu 8 000 à 2 %% près", per)
+		t.Errorf("8000 Hz: %.0f new values per second, want 8000 within 2%%", per)
 	}
-	// repliement : 9 kHz échantillonné à 11 025 Hz → 2 025 Hz ; 5 kHz à 8 000 Hz → 3 000 Hz
+	// aliasing: 9 kHz sampled at 11025 Hz → 2025 Hz; 5 kHz at 8000 Hz → 3000 Hz
 	for _, tc := range []struct{ f, sr, alias float64 }{{9000, 11025, 2025}, {5000, 8000, 3000}} {
 		in := tone(tc.f, ampOf(-10), fs, 2*fs)
 		out := lofiRun(t, in, 1, LoFiSettings{SampleRateHz: tc.sr})
 		alias := 20 * math.Log10(goertzel(out, tc.alias, fs)/goertzel(in, tc.f, fs))
-		t.Logf("%g Hz à %g Hz : repliement à %g Hz = %.1f dBc", tc.f, tc.sr, tc.alias, alias)
+		t.Logf("%g Hz at %g Hz: aliasing at %g Hz = %.1f dBc", tc.f, tc.sr, tc.alias, alias)
 		if alias < -20 {
-			t.Errorf("%g Hz échantillonné à %g Hz : repliement à %g Hz de %.1f dBc, attendu au-dessus de −20", tc.f, tc.sr, tc.alias, alias)
+			t.Errorf("%g Hz sampled at %g Hz: aliasing at %g Hz of %.1f dBc, want above −20", tc.f, tc.sr, tc.alias, alias)
 		}
 	}
 }
 
-// Bande passante : passe-haut d'ordre 2 et passe-bas d'ordre 4 (−24 dB à deux octaves de la coupure).
+// Bandwidth: 2nd-order high-pass and 4th-order low-pass (−24 dB two octaves from the cutoff).
 func TestLoFiBandwidth(t *testing.T) {
 	const fs = 44100
 	gain := func(freq float64, s LoFiSettings) float64 {
@@ -112,32 +112,32 @@ func TestLoFiBandwidth(t *testing.T) {
 	}
 	s := LoFiSettings{LowCutHz: 200, HighCutHz: 3000}
 	if g := gain(50, s); math.Abs(g+24.1) > 1.5 { // −10·log10(1 + 4⁴)
-		t.Errorf("50 Hz (deux octaves sous 200 Hz, ordre 2) : %.1f dB, attendu ≈ −24", g)
+		t.Errorf("50 Hz (two octaves below 200 Hz, order 2): %.1f dB, want ≈ −24", g)
 	}
-	if g := gain(6000, s); math.Abs(g+24.1) > 2 { // une octave au-dessus de 3 kHz, ordre 4 : −10·log10(1 + 2⁸)
-		t.Errorf("6 kHz (une octave au-dessus de 3 kHz, ordre 4) : %.1f dB, attendu ≈ −24", g)
+	if g := gain(6000, s); math.Abs(g+24.1) > 2 { // one octave above 3 kHz, order 4: −10·log10(1 + 2⁸)
+		t.Errorf("6 kHz (one octave above 3 kHz, order 4): %.1f dB, want ≈ −24", g)
 	}
 	if g := gain(800, s); math.Abs(g) > 0.5 {
-		t.Errorf("800 Hz dans la bande : %.2f dB, attendu intact", g)
+		t.Errorf("800 Hz in the band: %.2f dB, want intact", g)
 	}
 }
 
-// Saturation de bande : transparente à petit signal, des harmoniques à fort signal.
+// Tape saturation: transparent on a small signal, harmonics on a strong signal.
 func TestLoFiDrive(t *testing.T) {
 	const fs = 44100
 	small := tone(1000, ampOf(-50), fs, 2*fs)
 	if g := levelAt(lofiRun(t, small, 1, LoFiSettings{DriveDB: 12}), 1000, fs) - levelAt(small, 1000, fs); math.Abs(g) > 0.1 {
-		t.Errorf("petit signal : %+.2f dB, attendu transparent", g)
+		t.Errorf("small signal: %+.2f dB, want transparent", g)
 	}
 	loud := tone(1000, ampOf(-10), fs, 2*fs)
 	out := lofiRun(t, loud, 1, LoFiSettings{DriveDB: 12})
 	if h3 := levelAt(out, 3000, fs) - levelAt(out, 1000, fs); h3 < -50 || h3 > -10 {
-		t.Errorf("3e harmonique à %.1f dBc, attendue entre −50 et −10", h3)
+		t.Errorf("3rd harmonic at %.1f dBc, want between −50 and −10", h3)
 	}
 }
 
-// Wow et flutter : l'écart de hauteur mesuré par les passages à zéro d'un 1 kHz vaut l'écart demandé, à chacune des
-// deux vitesses ; il est nul sans Wobble, et le flux garde son alignement.
+// Wow and flutter: the pitch deviation measured from the zero crossings of a 1 kHz tone equals the requested deviation, at each of
+// the two speeds; it is zero without Wobble, and the stream keeps its alignment.
 func TestLoFiWobblePitchDeviation(t *testing.T) {
 	const fs = 44100
 	const f0 = 1000.0
@@ -155,7 +155,7 @@ func TestLoFiWobblePitchDeviation(t *testing.T) {
 		var kept []float64
 		lo, hi := math.Inf(1), math.Inf(-1)
 		for i, f := range freqs {
-			if times[i] < 0.5 || times[i] > 5.5 { // hors des premiers instants et de la fin, où la ligne à retard n'a plus de signal à lire
+			if times[i] < 0.5 || times[i] > 5.5 { // outside the first moments and the end, where the delay line has no more signal to read
 				continue
 			}
 			kept = append(kept, f)
@@ -171,19 +171,19 @@ func TestLoFiWobblePitchDeviation(t *testing.T) {
 		}
 		return (hi - lo) / 2, mean, float64(changes) / 2 / (float64(len(kept)) / f0)
 	}
-	// wow seul : ±0,4 % de 1 kHz = ±4 Hz, à 0,6 Hz
+	// wow alone: ±0.4% of 1 kHz = ±4 Hz, at 0.6 Hz
 	p, m, r := dev(lofiWowDeviation, 0)
-	t.Logf("wow : écart %.2f Hz (attendu %.2f), moyenne %.3f Hz, vitesse %.2f Hz", p, f0*lofiWowDeviation, m, r)
+	t.Logf("wow: deviation %.2f Hz (want %.2f), mean %.3f Hz, rate %.2f Hz", p, f0*lofiWowDeviation, m, r)
 	if math.Abs(p/(f0*lofiWowDeviation)-1) > 0.1 || math.Abs(m-f0) > 0.6 || math.Abs(r-lofiWowRateHz) > 0.2 {
-		t.Errorf("wow : écart %.2f Hz (attendu %.2f), moyenne %.3f, vitesse %.2f (attendue %g)", p, f0*lofiWowDeviation, m, r, lofiWowRateHz)
+		t.Errorf("wow: deviation %.2f Hz (want %.2f), mean %.3f, rate %.2f (want %g)", p, f0*lofiWowDeviation, m, r, lofiWowRateHz)
 	}
-	// flutter seul : ±0,12 % = ±1,2 Hz, à 7,3 Hz
+	// flutter alone: ±0.12% = ±1.2 Hz, at 7.3 Hz
 	p, m, r = dev(0, lofiFlutterDev)
-	t.Logf("flutter : écart %.2f Hz (attendu %.2f), moyenne %.3f Hz, vitesse %.2f Hz", p, f0*lofiFlutterDev, m, r)
+	t.Logf("flutter: deviation %.2f Hz (want %.2f), mean %.3f Hz, rate %.2f Hz", p, f0*lofiFlutterDev, m, r)
 	if math.Abs(p/(f0*lofiFlutterDev)-1) > 0.15 || math.Abs(m-f0) > 0.3 || math.Abs(r-lofiFlutterRateHz) > 0.8 {
-		t.Errorf("flutter : écart %.2f Hz (attendu %.2f), moyenne %.3f, vitesse %.2f (attendue %g)", p, f0*lofiFlutterDev, m, r, lofiFlutterRateHz)
+		t.Errorf("flutter: deviation %.2f Hz (want %.2f), mean %.3f, rate %.2f (want %g)", p, f0*lofiFlutterDev, m, r, lofiFlutterRateHz)
 	}
-	// via l'API : Wobble = 1 additionne les deux, Wobble = 0,5 en fait la moitié
+	// through the API: Wobble = 1 adds the two, Wobble = 0.5 gives half
 	full := LoFiSettings{Wobble: 1}
 	pk := func(s LoFiSettings) float64 {
 		out := floats(lofiRun(t, interleave(sineF(f0, 8000, fs, 6*fs)), 1, s))
@@ -197,14 +197,14 @@ func TestLoFiWobblePitchDeviation(t *testing.T) {
 		return (hi - lo) / 2
 	}
 	pf, ph := pk(full), pk(LoFiSettings{Wobble: 0.5})
-	t.Logf("Wobble 1 : écart %.2f Hz ; Wobble 0,5 : %.2f Hz", pf, ph)
+	t.Logf("Wobble 1: deviation %.2f Hz; Wobble 0.5: %.2f Hz", pf, ph)
 	if pf < 3.5 || pf > 6.5 || math.Abs(ph/pf-0.5) > 0.12 {
-		t.Errorf("Wobble 1 : %.2f Hz (attendu 3,5 à 6,5), Wobble 0,5 : %.2f Hz (attendu la moitié)", pf, ph)
+		t.Errorf("Wobble 1: %.2f Hz (want 3.5 to 6.5), Wobble 0.5: %.2f Hz (want half)", pf, ph)
 	}
 }
 
-// Le retard moyen de la ligne de hauteur est rattrapé : des impulsions ressortent à leur trame, à ±1,2 ms près (la
-// dérive de hauteur elle-même), et en moyenne à ±15 trames ; la longueur est conservée.
+// The mean delay of the pitch line is made up: impulses come out at their frame, within ±1.2 ms (the
+// pitch drift itself), and on average within ±15 frames; the length is preserved.
 func TestLoFiWobbleKeepsAlignment(t *testing.T) {
 	const fs = 44100
 	var pos []int
@@ -216,7 +216,7 @@ func TestLoFiWobbleKeepsAlignment(t *testing.T) {
 	}
 	out := samples(lofiRun(t, interleave(v), 1, LoFiSettings{Wobble: 1}))
 	if len(out) != len(v) {
-		t.Fatalf("longueur %d, attendu %d", len(out), len(v))
+		t.Fatalf("length %d, want %d", len(out), len(v))
 	}
 	var sum float64
 	for _, p := range pos {
@@ -227,18 +227,18 @@ func TestLoFiWobbleKeepsAlignment(t *testing.T) {
 			}
 		}
 		if d := best - p; d > 55 || d < -55 {
-			t.Errorf("impulsion de la trame %d ressortie à la trame %d (écart %d, attendu ±55)", p, best, d)
+			t.Errorf("impulse of frame %d came out at frame %d (offset %d, want ±55)", p, best, d)
 		} else {
 			sum += float64(d)
 		}
 	}
 	if m := sum / float64(len(pos)); math.Abs(m) > 15 {
-		t.Errorf("décalage moyen %.1f trames, attendu ≈ 0", m)
+		t.Errorf("mean shift %.1f frames, want ≈ 0", m)
 	}
 }
 
-// Souffle : niveau efficace annoncé, indépendant entre les canaux ; craquements : nombre par seconde, amplitude, partagés
-// entre les canaux.
+// Hiss: announced RMS level, independent between channels; crackle: number per second, amplitude, shared
+// between channels.
 func TestLoFiNoise(t *testing.T) {
 	const fs = 44100
 	silence2 := make([]byte, 4*10*fs)
@@ -246,18 +246,18 @@ func TestLoFiNoise(t *testing.T) {
 		out := lofiRun(t, silence2, 2, LoFiSettings{Hiss: tc.hiss})
 		l, r := floats(monoOf(out, 0)), floats(monoOf(out, 1))
 		if got := 20 * math.Log10(rmsRange(l, fs, 10*fs)/32768); math.Abs(got-tc.wantDB) > 1.5 {
-			t.Errorf("Hiss %g : %.1f dBFS efficaces, attendu %g ± 1,5", tc.hiss, got, tc.wantDB)
+			t.Errorf("Hiss %g: %.1f dBFS RMS, want %g ± 1.5", tc.hiss, got, tc.wantDB)
 		}
 		var lr float64
 		for i := fs; i < 10*fs; i++ {
 			lr += l[i] * r[i]
 		}
 		if c := lr / (rmsRange(l, fs, 10*fs) * rmsRange(r, fs, 10*fs) * 9 * fs); math.Abs(c) > 0.05 {
-			t.Errorf("Hiss %g : corrélation de %.3f entre les canaux, attendue ≈ 0", tc.hiss, c)
+			t.Errorf("Hiss %g: correlation of %.3f between the channels, want ≈ 0", tc.hiss, c)
 		}
 	}
-	// craquements : un événement = le niveau absolu monte de plus de 100 LSB d'un échantillon à l'autre (le début d'un
-	// craquement ; la décroissance qui suit fait baisser le niveau absolu)
+	// crackle: an event = the absolute level rises by more than 100 LSB from one sample to the next (the start of a
+	// crackle; the decay that follows lowers the absolute level)
 	silence1 := make([]byte, 2*20*fs)
 	for _, tc := range []struct{ crackle, perSec float64 }{{1, 20}, {0.3, 7.4}} {
 		o := samples(lofiRun(t, silence1, 1, LoFiSettings{Crackle: tc.crackle}))
@@ -269,23 +269,23 @@ func TestLoFiNoise(t *testing.T) {
 			peak = math.Max(peak, math.Abs(float64(o[i])))
 		}
 		per := float64(events) / 20
-		t.Logf("Crackle %g : %.1f craquements par seconde (attendu %.1f), crête %.0f", tc.crackle, per, tc.perSec, peak)
+		t.Logf("Crackle %g: %.1f crackles per second (want %.1f), peak %.0f", tc.crackle, per, tc.perSec, peak)
 		if math.Abs(per/tc.perSec-1) > 0.2 {
-			t.Errorf("Crackle %g : %.1f craquements par seconde, attendu %.1f à 20 %% près (graine fixe : voir TestLoFiCrackleDensityAcrossSeeds)", tc.crackle, per, tc.perSec)
+			t.Errorf("Crackle %g: %.1f crackles per second, want %.1f within 20%% (fixed seed: see TestLoFiCrackleDensityAcrossSeeds)", tc.crackle, per, tc.perSec)
 		}
 		if peak > ampOf(-18)*2.2 || peak < ampOf(-45) {
-			t.Errorf("Crackle %g : crête %.0f hors de la plage attendue", tc.crackle, peak)
+			t.Errorf("Crackle %g: peak %.0f outside the expected range", tc.crackle, peak)
 		}
 	}
-	// les craquements sont partagés par les canaux (même sillon) : gauche et droite identiques
+	// crackles are shared by the channels (same groove): left and right identical
 	out := lofiRun(t, silence2[:4*5*fs], 2, LoFiSettings{Crackle: 1})
 	if !bytes.Equal(channelBytes(out, 0), channelBytes(out, 1)) {
-		t.Error("les craquements doivent être identiques à gauche et à droite")
+		t.Error("crackles must be identical on the left and the right")
 	}
 }
 
-// La densité des craquements suit 2 + 18 × Crackle par seconde en moyenne sur plusieurs graines : l'écart d'un
-// passage isolé à graine fixe n'est que le hasard d'un processus de Poisson (de l'ordre de 5 % sur 20 s).
+// The crackle density follows 2 + 18 × Crackle per second on average over several seeds: the deviation of a
+// single pass with a fixed seed is only the chance of a Poisson process (on the order of 5% over 20 s).
 func TestLoFiCrackleDensityAcrossSeeds(t *testing.T) {
 	const fs = 44100
 	for _, c := range []float64{0.3, 1} {
@@ -304,45 +304,45 @@ func TestLoFiCrackleDensityAcrossSeeds(t *testing.T) {
 			}
 		}
 		if mean := total / seeds; math.Abs(mean/want-1) > 0.05 {
-			t.Errorf("Crackle %g : %.1f craquements en 20 s en moyenne, attendu %.1f à 5 %% près", c, mean, want)
+			t.Errorf("Crackle %g: %.1f crackles in 20 s on average, want %.1f within 5%%", c, mean, want)
 		}
 	}
 }
 
 func channelBytes(b []byte, ch int) []byte { return monoOf(b, ch) }
 
-// Reproductible : deux passages (et une lecture octet par octet) donnent le même flux. Sans bruit, le silence reste silence ;
-// avec du bruit, il n'en reste pas.
+// Reproducible: two passes (and a byte-by-byte read) give the same stream. Without noise, silence stays silence;
+// with noise, it does not.
 func TestLoFiDeterminismAndSilence(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -14, 200, 90)[:30000], pluck(fs, -16, 300, 70)[:30000])
 	s := LoFiSettings{LowCutHz: 120, HighCutHz: 5000, Bits: 10, SampleRateHz: 11025, Wobble: 0.6, DriveDB: 6, Crackle: 0.5, Hiss: 0.4}
 	a, b := lofiRun(t, in, 2, s), lofiRun(t, in, 2, s)
 	if !bytes.Equal(a, b) {
-		t.Error("deux passages sur le même flux doivent donner le même résultat")
+		t.Error("two passes over the same stream must give the same result")
 	}
 	if len(a) != len(in) || bytes.Equal(a, in) {
-		t.Fatalf("longueur %d/%d, identique=%v", len(a), len(in), bytes.Equal(a, in))
+		t.Fatalf("length %d/%d, identique=%v", len(a), len(in), bytes.Equal(a, in))
 	}
 	got, err := io.ReadAll(iotest.OneByteReader(LoFi(bytes.NewReader(in), fs, 2, s)))
 	if err != nil || !bytes.Equal(got, a) {
-		t.Errorf("la lecture fragmentée doit donner le même résultat (err=%v)", err)
+		t.Errorf("the fragmented read must give the same result (err=%v)", err)
 	}
 	silence := make([]byte, 4*3*fs)
 	clean := LoFiSettings{LowCutHz: 120, HighCutHz: 5000, Bits: 8, SampleRateHz: 8000, Wobble: 1, DriveDB: 12}
 	if out := lofiRun(t, silence, 2, clean); !bytes.Equal(out, silence) {
-		t.Error("sans bruit, le silence doit rester silence")
+		t.Error("without noise, silence must stay silence")
 	}
 	for _, noisy := range []LoFiSettings{{Hiss: 0.3}, {Crackle: 0.5}} {
 		if bytes.Equal(lofiRun(t, silence, 2, noisy), silence) {
-			t.Errorf("%+v : l'effet ajoute du bruit, le silence ne peut pas rester silence", noisy)
+			t.Errorf("%+v: the effect adds noise, silence cannot stay silence", noisy)
 		}
 	}
-	// signal fort : plafond doux, aucun écrêtage
+	// loud signal: soft ceiling, no clipping
 	hot := interleave(pluck(fs, -0.3, 200, 300), pluck(fs, -0.3, 260, 300))
 	for _, v := range samples(lofiRun(t, hot, 2, LoFiSettings{DriveDB: 24, Crackle: 1, Hiss: 1})) {
 		if v >= 32767 || v <= -32768 {
-			t.Fatalf("échantillon écrêté (%d)", v)
+			t.Fatalf("clipped sample (%d)", v)
 		}
 	}
 }

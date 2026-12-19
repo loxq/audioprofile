@@ -5,22 +5,22 @@ import (
 	"math"
 )
 
-// ChorusSettings règle le chorus.
+// ChorusSettings configures the chorus.
 type ChorusSettings struct {
-	DelayMs float64 // retard moyen de chaque voix, de 1 à 50 ms ; <= 0 → 18
-	DepthMs float64 // amplitude de la modulation du retard, en ms ; <= 0 → 3 (ramenée à DelayMs − 0,5 au plus)
-	RateHz  float64 // vitesse de la modulation, de 0,05 à 10 Hz ; <= 0 → 0,8
-	Voices  int     // nombre de voix, de 1 à 6 ; <= 0 → 3
-	Mix     float64 // niveau des voix par rapport au sec, de 0 (sans effet) à 1
+	DelayMs float64 // mean delay of each voice, from 1 to 50 ms; <= 0 → 18
+	DepthMs float64 // amplitude of the delay modulation, in ms; <= 0 → 3 (clamped to at most DelayMs − 0.5)
+	RateHz  float64 // modulation speed, from 0.05 to 10 Hz; <= 0 → 0.8
+	Voices  int     // number of voices, from 1 to 6; <= 0 → 3
+	Mix     float64 // level of the voices relative to the dry signal, from 0 (no effect) to 1
 }
 
-// FlangerSettings règle le flanger.
+// FlangerSettings configures the flanger.
 type FlangerSettings struct {
-	DelayMs  float64 // retard moyen, de 0,3 à 10 ms ; <= 0 → 2
-	DepthMs  float64 // amplitude de la modulation du retard, en ms ; <= 0 → 1,5 (ramenée à DelayMs − 0,2 au plus)
-	RateHz   float64 // vitesse de la modulation, de 0,05 à 10 Hz ; <= 0 → 0,25
-	Feedback float64 // rétroaction, de −0,95 à 0,95 : renforce la résonance ; son signe change le timbre
-	Mix      float64 // niveau du signal retardé par rapport au sec, de 0 (sans effet) à 1
+	DelayMs  float64 // mean delay, from 0.3 to 10 ms; <= 0 → 2
+	DepthMs  float64 // amplitude of the delay modulation, in ms; <= 0 → 1.5 (clamped to at most DelayMs − 0.2)
+	RateHz   float64 // modulation speed, from 0.05 to 10 Hz; <= 0 → 0.25
+	Feedback float64 // feedback, from −0.95 to 0.95: strengthens the resonance; its sign changes the timbre
+	Mix      float64 // level of the delayed signal relative to the dry signal, from 0 (no effect) to 1
 }
 
 const (
@@ -34,36 +34,36 @@ const (
 	defaultFlangerRate   = 0.25
 	maxModRateHz         = 10.0
 	minModRateHz         = 0.05
-	stereoLFOOffset      = 0.25 // décalage de phase de la modulation entre deux canaux (un quart de tour)
+	stereoLFOOffset      = 0.25 // phase offset of the modulation between two channels (a quarter turn)
 )
 
-// Chorus renvoie un flux PCM (s16le, entrelacé) épaissi par des copies légèrement retardées, dont le retard
-// oscille lentement : l'effet d'un ensemble de plusieurs instruments, jamais tout à fait accordés.
+// Chorus returns a PCM stream (s16le, interleaved) thickened by slightly delayed copies, whose delay
+// slowly oscillates: the effect of an ensemble of several instruments, never quite in tune.
 //
-// Chaque voix lit le signal à un retard de DelayMs ± DepthMs (sinusoïde de fréquence RateHz, décalée d'un
-// tour divisé par le nombre de voix) ; la lecture interpole sur quatre points. Le retard qui varie fait
-// varier la hauteur : l'écart de fréquence est de 2π × RateHz × DepthMs (par exemple ±1,5 % pour 0,8 Hz et 3 ms, les valeurs par défaut,
-// soit environ 26 centièmes de ton : réduisez DepthMs si c'est trop).
-// Les voix sont moyennées (en ajouter ne rend pas l'effet plus fort) puis ajoutées au sec :
-// sortie = sec + Mix × moyenne des voix. En stéréo, la modulation du canal droit est décalée d'un quart de
-// tour : l'effet élargit l'image. Le sec n'est ni retardé ni modifié.
+// Each voice reads the signal at a delay of DelayMs ± DepthMs (sine of frequency RateHz, offset by one
+// turn divided by the number of voices); the read interpolates over four points. The varying delay makes
+// the pitch vary: the frequency deviation is 2π × RateHz × DepthMs (for example ±1.5% for 0.8 Hz and 3 ms, the default values,
+// about 26 cents: reduce DepthMs if that is too much).
+// The voices are averaged (adding more does not make the effect stronger) then added to the dry signal:
+// output = dry + Mix × average of the voices. In stereo, the modulation of the right channel is offset by a quarter
+// turn: the effect widens the image. The dry signal is neither delayed nor modified.
 //
-// Les valeurs sont ramenées dans leurs bornes (NaN compte pour 0, donc pour la valeur par défaut). Un plafond
-// doux (genou à 0,8) arrondit les pics. Sans effet (flux identique) si Mix est nul ou si sampleRate <= 0.
+// Values are clamped to their bounds (NaN counts as 0, hence as the default value). A soft
+// ceiling (knee at 0.8) rounds the peaks. No effect (identical stream) if Mix is zero or if sampleRate <= 0.
 func Chorus(src io.Reader, sampleRate, channels int, s ChorusSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
 
-// Flanger renvoie un flux PCM (s16le, entrelacé) dont le son est mélangé à une copie très courte (0,3 à 10 ms)
-// dont le retard oscille : un filtre en peigne qui balaie le spectre, le « jet d'avion » des années 1970.
+// Flanger returns a PCM stream (s16le, interleaved) whose sound is mixed with a very short copy (0.3 to 10 ms)
+// whose delay oscillates: a comb filter sweeping the spectrum, the "jet plane" sound of the 1970s.
 //
-// Le signal retardé est ajouté au sec (sortie = sec + Mix × retardé) et réinjecté avec Feedback. Un retard
-// de τ crée des creux aux fréquences (k + 1/2)/τ ; à Mix = 1, sans rétroaction ni modulation, un son à 1/(2τ)
-// est supprimé de plus de 30 dB. La rétroaction approfondit le peigne et ajoute de la résonance ; une
-// rétroaction négative décale les creux et les pics. La modulation du canal droit est décalée d'un quart de tour.
+// The delayed signal is added to the dry signal (output = dry + Mix × delayed) and fed back with Feedback. A delay
+// of τ creates notches at frequencies (k + 1/2)/τ; at Mix = 1, with no feedback or modulation, a tone at 1/(2τ)
+// is suppressed by more than 30 dB. Feedback deepens the comb and adds resonance; a
+// negative feedback shifts the notches and the peaks. The modulation of the right channel is offset by a quarter turn.
 //
-// Les valeurs sont ramenées dans leurs bornes (NaN compte pour 0). Un plafond doux (genou à 0,8) arrondit les
-// pics. Sans effet (flux identique) si Mix est nul ou si sampleRate <= 0.
+// Values are clamped to their bounds (NaN counts as 0). A soft ceiling (knee at 0.8) rounds the
+// peaks. No effect (identical stream) if Mix is zero or if sampleRate <= 0.
 func Flanger(src io.Reader, sampleRate, channels int, s FlangerSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
@@ -82,7 +82,7 @@ func unitMix(v float64) float64 {
 	return math.Max(0, math.Min(1, v))
 }
 
-// stage construit l'étage du chorus (nil s'il est sans effet).
+// stage builds the chorus stage (nil if it has no effect).
 func (s ChorusSettings) stage(fs float64, channels int) frameStage {
 	mix := unitMix(s.Mix)
 	if mix == 0 || fs <= 0 || channels < 1 {
@@ -100,7 +100,7 @@ func (s ChorusSettings) stage(fs float64, channels int) frameStage {
 	return newModulation(fs, channels, delay, depth, clampOr(s.RateHz, defaultChorusRateHz, minModRateHz, maxModRateHz), voices, 0, mix)
 }
 
-// stage construit l'étage du flanger (nil s'il est sans effet).
+// stage builds the flanger stage (nil if it has no effect).
 func (s FlangerSettings) stage(fs float64, channels int) frameStage {
 	mix := unitMix(s.Mix)
 	if mix == 0 || fs <= 0 || channels < 1 {
@@ -116,14 +116,14 @@ func (s FlangerSettings) stage(fs float64, channels int) frameStage {
 	return newModulation(fs, channels, delay, depth, clampOr(s.RateHz, defaultFlangerRate, minModRateHz, maxModRateHz), 1, fb, mix)
 }
 
-// modulation est l'étage commun au chorus (plusieurs voix, sans rétroaction) et au flanger (une voix, avec rétroaction).
+// modulation is the stage common to the chorus (several voices, no feedback) and the flanger (one voice, with feedback).
 type modulation struct {
 	mix, fb      float64
 	delaySamples float64
 	depthSamples float64
 	voices       int
-	lines        []*modDelay // une ligne à retard par canal
-	lfo          [][]lfo     // lfo[canal][voix]
+	lines        []*modDelay // one delay line per channel
+	lfo          [][]lfo     // lfo[channel][voice]
 }
 
 func newModulation(fs float64, channels int, delayMs, depthMs, rateHz float64, voices int, fb, mix float64) *modulation {
@@ -131,7 +131,7 @@ func newModulation(fs float64, channels int, delayMs, depthMs, rateHz float64, v
 		mix: mix, fb: fb, voices: voices,
 		delaySamples: delayMs / 1000 * fs, depthSamples: depthMs / 1000 * fs,
 	}
-	// l'interpolation sur quatre points demande un retard d'au moins 2 échantillons, même à basse fréquence d'échantillonnage
+	// four-point interpolation needs a delay of at least 2 samples, even at a low sample rate
 	m.delaySamples = math.Max(m.delaySamples, 3)
 	m.depthSamples = math.Min(m.depthSamples, m.delaySamples-2)
 	for ch := 0; ch < channels; ch++ {
@@ -151,7 +151,7 @@ func (m *modulation) apply(frame []float64) {
 		var wet float64
 		for v := range m.lfo[ch] {
 			d := m.delaySamples + m.depthSamples*m.lfo[ch][v].next()
-			wet += line.read(d) // d échantillons avant celui qu'on s'apprête à écrire
+			wet += line.read(d) // d samples before the one we are about to write
 		}
 		wet /= float64(m.voices)
 		line.push(flushTiny(frame[ch] + m.fb*wet))

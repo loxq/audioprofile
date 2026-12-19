@@ -1,17 +1,17 @@
-// Package live assemble ce qu'il faut pour régler un traitement audio en direct : la chaîne demandée (un profil ou un
-// ampli, puis des effets), son rechargement à chaud depuis un fichier de réglages, et la liaison avec le panneau
-// web (paquet panel). Tout passe par un audioprofile.Switcher, qui change de chaîne sans clic.
+// Package live assembles what is needed to tune audio processing live: the requested chain (a profile or an
+// amp, then effects), its hot reloading from a settings file, and the link with the web
+// panel (package panel). Everything goes through an audioprofile.Switcher, which changes chain without clicks.
 //
-// Un programme de streaming qui veut offrir ces outils à ses développeurs écrit à peu près :
+// A streaming program that wants to offer these tools to its developers writes roughly:
 //
-//	cfg, _ := config.Load("reglages.yaml")
+//	cfg, _ := config.Load("settings.yaml")
 //	pl := live.Pipeline{Profile: "rock", Intensity: 1, Rate: 44100, Channels: 2}
 //	build, _ := pl.Build(cfg)
 //	sw := audioprofile.NewSwitcher(src, pl.Rate, pl.Channels, build)
 //	tuner, _ := live.NewTuner(cfg, pl, sw)
-//	url, stop, _ := panel.Serve("127.0.0.1:8080", tuner) // ou live.Watch(...) pour recharger le fichier
+//	url, stop, _ := panel.Serve("127.0.0.1:8080", tuner) // or live.Watch(...) to reload the file
 //	defer stop()
-//	// lire sw : le flux traité
+//	// read sw: the processed stream
 package live
 
 import (
@@ -25,48 +25,48 @@ import (
 	"github.com/loxq/audioprofile/fx"
 )
 
-// Pipeline est la chaîne demandée : un profil ou un ampli (au plus un), puis les effets. Ses réglages viennent
-// d'une configuration, qu'on peut donc remplacer à chaud (Watch, Tuner).
+// Pipeline is the requested chain: a profile or an amp (at most one), then the effects. Its settings come
+// from a configuration, which can therefore be replaced live (Watch, Tuner).
 type Pipeline struct {
-	Profile   string   // nom d'un profil (prédéfini ou du fichier) ; vide : aucun
-	Amp       string   // nom d'un préréglage d'ampli ; vide : aucun. Prioritaire sur Profile.
-	Cabinet   bool     // avec un ampli : force le baffle (sinon, le fichier ou le préréglage décide)
-	Intensity float64  // intensité du profil ou de l'ampli, de 0 à audioprofile.MaxIntensity
-	Rate      int      // fréquence d'échantillonnage du flux
-	Channels  int      // nombre de canaux
-	FX        []string // effets, dans l'ordre, au format de fx.Parse
-	// Level est la sonie (LUFS) de la source quand elle est connue, par exemple des fichiers tous normalisés à −15 :
-	// le profil travaille alors de la même façon à tout niveau et rend le flux à ce niveau (audioprofile.ApplyProfileAtLevel).
-	// 0 : inconnu, rien n'est compensé. Sans effet sur un ampli ; les effets de FX viennent après la compensation.
+	Profile   string   // name of a profile (predefined or from the file); empty: none
+	Amp       string   // name of an amp preset; empty: none. Takes precedence over Profile.
+	Cabinet   bool     // with an amp: forces the cabinet (otherwise, the file or the preset decides)
+	Intensity float64  // intensity of the profile or the amp, from 0 to audioprofile.MaxIntensity
+	Rate      int      // sample rate of the stream
+	Channels  int      // number of channels
+	FX        []string // effects, in order, in the format of fx.Parse
+	// Level is the loudness (LUFS) of the source when it is known, for example files all normalized to −15:
+	// the profile then works the same way at any level and returns the stream at that level (audioprofile.ApplyProfileAtLevel).
+	// 0: unknown, nothing is compensated. No effect on an amp; the FX effects come after the compensation.
 	Level float64
-	// Ceiling est le plafond de sortie en dBFS, de -40 à moins de 0 : aucune crête d'échantillon de la chaîne entière,
-	// effets compris, ne le dépasse. Il sert à garder de la marge avant un encodage, un mp3 pouvant dépasser le plafond
-	// une fois décodé. Il ne relève jamais un plafond : le limiteur d'un profil garde le sien s'il est plus bas.
-	// 0 : aucun plafond ajouté.
+	// Ceiling is the output ceiling in dBFS, from -40 to less than 0: no sample peak of the whole chain,
+	// effects included, exceeds it. It is used to keep margin before an encoding, since an mp3 can exceed the ceiling
+	// once decoded. It never raises a ceiling: a profile's limiter keeps its own if it is lower.
+	// 0: no ceiling added.
 	Ceiling float64
 }
 
-// checkCeiling vérifie un plafond de sortie : 0 (aucun) ou dans [-40, 0[ dBFS.
+// checkCeiling checks an output ceiling: 0 (none) or in [-40, 0[ dBFS.
 func checkCeiling(ceiling float64) error {
 	if ceiling != 0 && !(ceiling >= minCeilingDB && ceiling < 0) {
-		return fmt.Errorf("plafond de sortie : 0 (aucun) ou de %g à moins de 0 dBFS (reçu %g)", minCeilingDB, ceiling)
+		return fmt.Errorf("output ceiling: 0 (none) or from %g to less than 0 dBFS (got %g)", minCeilingDB, ceiling)
 	}
 	return nil
 }
 
-// minCeilingDB est le plafond le plus bas accepté, celui du limiteur.
+// minCeilingDB is the lowest ceiling accepted, that of the limiter.
 const minCeilingDB = -40.0
 
-// checkLevel vérifie un niveau de source : 0 (inconnu) ou dans les bornes d'ApplyProfileAtLevel.
+// checkLevel checks a source level: 0 (unknown) or within the bounds of ApplyProfileAtLevel.
 func checkLevel(level float64) error {
 	if level != 0 && !(level >= audioprofile.MinLevelLUFS && level <= audioprofile.MaxLevelLUFS) {
-		return fmt.Errorf("niveau de source : 0 (inconnu) ou dans [%g, %g] LUFS (reçu %g)", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS, level)
+		return fmt.Errorf("source level: 0 (unknown) or in [%g, %g] LUFS (got %g)", audioprofile.MinLevelLUFS, audioprofile.MaxLevelLUFS, level)
 	}
 	return nil
 }
 
-// Build résout et vérifie les réglages dans cfg et renvoie la fonction qui enveloppe un flux dans la chaîne
-// (la forme attendue par audioprofile.NewSwitcher et Switcher.Swap). cfg peut être nil.
+// Build resolves and checks the settings in cfg and returns the function that wraps a stream in the chain
+// (the form expected by audioprofile.NewSwitcher and Switcher.Swap). cfg may be nil.
 func (p Pipeline) Build(cfg *config.Config) (func(io.Reader) io.Reader, error) {
 	var (
 		ps audioprofile.ProfileSettings
@@ -80,15 +80,15 @@ func (p Pipeline) Build(cfg *config.Config) (func(io.Reader) io.Reader, error) {
 		return nil, err
 	}
 	if p.Amp != "" && p.Level != 0 {
-		return nil, fmt.Errorf("le niveau de source ne s'utilise qu'avec un profil, pas avec un ampli")
+		return nil, fmt.Errorf("the source level is only used with a profile, not with an amp")
 	}
 	if p.Amp != "" {
 		if as, ok = cfg.Amp(p.Amp); !ok {
-			return nil, fmt.Errorf("ampli inconnu %q (amplis : %s)", p.Amp, strings.Join(cfg.AmpNames(), ", "))
+			return nil, fmt.Errorf("unknown amp %q (amps: %s)", p.Amp, strings.Join(cfg.AmpNames(), ", "))
 		}
 	} else if p.Profile != "" {
 		if ps, ok = cfg.Profile(p.Profile); !ok {
-			return nil, fmt.Errorf("profil inconnu %q (profils : %s)", p.Profile, strings.Join(cfg.ProfileNames(), ", "))
+			return nil, fmt.Errorf("unknown profile %q (profiles: %s)", p.Profile, strings.Join(cfg.ProfileNames(), ", "))
 		}
 	}
 	if err := cfg.Validate(p.Rate); err != nil {
@@ -108,11 +108,11 @@ func (p Pipeline) Build(cfg *config.Config) (func(io.Reader) io.Reader, error) {
 	return p.Assemble(ps, as, effects), nil
 }
 
-// Assemble construit la fonction qui enveloppe un flux dans la chaîne : le profil ou l'ampli aux réglages
-// donnés, puis les effets, dans l'ordre, puis le plafond de sortie (Ceiling). Les réglages doivent déjà être vérifiés.
+// Assemble builds the function that wraps a stream in the chain: the profile or the amp with the given
+// settings, then the effects, in order, then the output ceiling (Ceiling). The settings must already be checked.
 func (p Pipeline) Assemble(ps audioprofile.ProfileSettings, as audioprofile.TubeAmpSettings, effects []fx.Effect) func(io.Reader) io.Reader {
-	// Le limiteur d'un profil est abaissé au plafond, sur une copie : ps peut venir de la configuration. Un profil sans
-	// limiteur n'en reçoit pas, sinon il perdrait son gain automatique.
+	// A profile's limiter is lowered to the ceiling, on a copy: ps may come from the configuration. A profile without a
+	// limiter does not get one, otherwise it would lose its automatic gain.
 	if p.Ceiling != 0 && ps.Limiter != nil {
 		l := *ps.Limiter
 		l.CeilingDB = math.Min(l.CeilingDB, p.Ceiling)
@@ -123,17 +123,17 @@ func (p Pipeline) Assemble(ps audioprofile.ProfileSettings, as audioprofile.Tube
 		switch {
 		case p.Amp != "":
 			s := as.Scaled(p.Intensity)
-			if p.Cabinet { // sans Cabinet, le fichier de configuration décide
+			if p.Cabinet { // without Cabinet, the configuration file decides
 				s.Cabinet = true
 			}
 			r = audioprofile.TubeAmp(r, p.Rate, p.Channels, s)
 		case p.Profile != "":
-			r = audioprofile.ApplyProfileAtLevel(r, p.Rate, p.Channels, ps, p.Intensity, p.Level) // Level 0 : ApplyProfileSettings
+			r = audioprofile.ApplyProfileAtLevel(r, p.Rate, p.Channels, ps, p.Intensity, p.Level) // Level 0: ApplyProfileSettings
 		}
 		for _, e := range effects {
 			r = e.Apply(r, p.Rate, p.Channels)
 		}
-		if p.Ceiling != 0 { // dernier étage : couvre l'ampli, les effets et les profils sans limiteur
+		if p.Ceiling != 0 { // last stage: covers the amp, the effects and the profiles without a limiter
 			r = audioprofile.Limiter(r, p.Rate, p.Channels, audioprofile.LimiterSettings{CeilingDB: p.Ceiling})
 		}
 		return r

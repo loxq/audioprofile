@@ -5,27 +5,27 @@ import (
 	"math"
 )
 
-// LoFiSettings règle l'effet lo-fi. Un champ nul désactive sa partie : une structure vide n'a aucun effet.
+// LoFiSettings configures the lo-fi effect. A zero field disables its part: an empty struct has no effect.
 type LoFiSettings struct {
-	LowCutHz     float64 // passe-haut du second ordre : retire les graves, comme un petit haut-parleur ; 0 : aucun
-	HighCutHz    float64 // passe-bas du quatrième ordre : retire les aigus, comme une vieille bande ou un téléphone ; 0 : aucun
-	Bits         int     // quantification sur ce nombre de bits, de 1 à 15 : le grain d'un convertisseur d'autrefois ; 0 ou >= 16 : aucune
-	SampleRateHz float64 // réduction de la fréquence d'échantillonnage, par échantillonneur-bloqueur (le repliement est voulu) ; 0 ou >= celle du flux : aucune
-	Wobble       float64 // de 0 à 1 : instabilité de vitesse d'un tourne-disque ou d'une cassette (wow et flutter)
-	DriveDB      float64 // saturation douce de bande magnétique, de 0 à 24 dB
-	Crackle      float64 // de 0 à 1 : craquements de vinyle, environ 2 + 18 × Crackle par seconde
-	Hiss         float64 // de 0 à 1 : souffle de bande, de −60 dBFS efficaces (presque rien) à −40 dBFS (Hiss = 1)
+	LowCutHz     float64 // 2nd-order high-pass: removes the bass, like a small speaker; 0: none
+	HighCutHz    float64 // 4th-order low-pass: removes the treble, like an old tape or a telephone; 0: none
+	Bits         int     // quantization to this number of bits, from 1 to 15: the grain of an old converter; 0 or >= 16: none
+	SampleRateHz float64 // sample-rate reduction, by sample-and-hold (the aliasing is intended); 0 or >= that of the stream: none
+	Wobble       float64 // from 0 to 1: speed instability of a turntable or a cassette (wow and flutter)
+	DriveDB      float64 // soft magnetic-tape saturation, from 0 to 24 dB
+	Crackle      float64 // from 0 to 1: vinyl crackle, about 2 + 18 × Crackle per second
+	Hiss         float64 // from 0 to 1: tape hiss, from −60 dBFS RMS (almost nothing) to −40 dBFS (Hiss = 1)
 }
 
 const (
-	lofiWowRateHz     = 0.6    // vitesse du wow (dérive lente de la hauteur)
-	lofiFlutterRateHz = 7.3    // vitesse du flutter (tremblement rapide)
-	lofiWowDeviation  = 0.004  // écart de hauteur du wow à Wobble = 1 : ±0,4 %
-	lofiFlutterDev    = 0.0012 // écart de hauteur du flutter à Wobble = 1 : ±0,12 %
-	lofiBaseDelayMs   = 4.0    // retard moyen de la ligne qui module la hauteur, rattrapé par le lecteur
+	lofiWowRateHz     = 0.6    // wow speed (slow pitch drift)
+	lofiFlutterRateHz = 7.3    // flutter speed (fast tremble)
+	lofiWowDeviation  = 0.004  // pitch deviation of the wow at Wobble = 1: ±0.4%
+	lofiFlutterDev    = 0.0012 // pitch deviation of the flutter at Wobble = 1: ±0.12%
+	lofiBaseDelayMs   = 4.0    // mean delay of the line that modulates the pitch, made up by the reader
 	lofiHissBaseDB    = -60.0
 	lofiHissSpanDB    = 20.0
-	lofiHissCutoffHz  = 6000.0 // le souffle est filtré : plus de graves que de sifflement
+	lofiHissCutoffHz  = 6000.0 // the hiss is filtered: more bass than hissing
 	lofiCrackleBaseHz = 2.0
 	lofiCrackleSpanHz = 18.0
 	lofiClickDecayMs  = 0.5
@@ -33,81 +33,81 @@ const (
 	lofiClickSpanDB   = 27.0
 	lofiLowCutOrder   = 2
 	lofiHighCutOrder  = 4
-	lofiSeed          = 88172645463325252 // graine arbitraire (celle de l exemple de Marsaglia)
+	lofiSeed          = 88172645463325252 // arbitrary seed (the one from Marsaglia's example)
 )
 
-// LoFi renvoie un flux PCM (s16le, entrelacé) dégradé comme un vieux support : un son « lo-fi ».
+// LoFi returns a PCM stream (s16le, interleaved) degraded like an old medium: a "lo-fi" sound.
 //
-// Les étages, dans l'ordre, sont tous facultatifs (un champ nul le désactive) :
+// The stages, in order, are all optional (a zero field disables it):
 //
-//  1. DriveDB : saturation douce de bande magnétique (la saturation de type tube de la bibliothèque, suréchantillonnée),
-//     calibrée pour ne rien changer aux signaux faibles ;
-//  2. Wobble : instabilité de vitesse, c'est-à-dire la hauteur qui oscille. Deux oscillations s'additionnent : un wow lent (0,6 Hz,
-//     ±0,4 % à Wobble = 1) et un flutter rapide (7,3 Hz, ±0,12 %). Elles passent par une ligne à retard à lecture interpolée
-//     (voir Chorus) ; les deux canaux dérivent ensemble. Le retard moyen de 4 ms est rattrapé : le flux garde sa
-//     longueur et son alignement sur l'entrée ;
-//  3. SampleRateHz : fréquence d'échantillonnage réduite par échantillonneur-bloqueur, sans filtre anti-repliement : les
-//     aigus se replient dans le spectre audible, c'est le son des vieux échantillonneurs. Un rapport non entier
-//     (44 100 → 8 000) est géré par un accumulateur de phase ;
-//  4. Bits : quantification de chaque échantillon sur ce nombre de bits, sans lissage (« dither ») : une distorsion de
-//     quantification, de plus en plus audible aux faibles niveaux ;
-//  5. LowCutHz et HighCutHz : bande passante réduite (passe-haut d'ordre 2, passe-bas d'ordre 4) ;
-//  6. Crackle et Hiss : craquements (des impulsions qui s'éteignent en 0,5 ms, d'amplitude aléatoire, partagées par les
-//     canaux, comme sur un sillon) et souffle (un bruit blanc filtré à 6 kHz, indépendant sur chaque canal).
+//  1. DriveDB: soft magnetic-tape saturation (the library's tube-type saturation, oversampled),
+//     calibrated to change nothing on weak signals;
+//  2. Wobble: speed instability, that is, the pitch oscillating. Two oscillations add up: a slow wow (0.6 Hz,
+//     ±0.4% at Wobble = 1) and a fast flutter (7.3 Hz, ±0.12%). They go through a delay line with interpolated reads
+//     (see Chorus); both channels drift together. The mean delay of 4 ms is made up: the stream keeps its
+//     length and its alignment with the input;
+//  3. SampleRateHz: sample rate reduced by sample-and-hold, with no anti-aliasing filter: the
+//     treble folds back into the audible spectrum, which is the sound of old samplers. A non-integer ratio
+//     (44100 → 8000) is handled by a phase accumulator;
+//  4. Bits: quantization of each sample to this number of bits, without dither: a quantization
+//     distortion, more and more audible at low levels;
+//  5. LowCutHz and HighCutHz: reduced bandwidth (2nd-order high-pass, 4th-order low-pass);
+//  6. Crackle and Hiss: crackles (impulses that die out in 0.5 ms, of random amplitude, shared by the
+//     channels, as on a groove) and hiss (white noise filtered at 6 kHz, independent on each channel).
 //
-// **Avec du bruit (Crackle ou Hiss), le silence n'est plus du silence** : l'effet en ajoute. Le bruit vient d'un
-// générateur à graine fixe dont l'état est dans l'étage : deux passages sur le même flux donnent le même résultat, quelle que
-// soit la façon de lire. Sans bruit, un silence reste exactement du silence.
+// **With noise (Crackle or Hiss), silence is no longer silence**: the effect adds some. The noise comes from a
+// fixed-seed generator whose state is in the stage: two passes over the same stream give the same result, whatever
+// the way of reading. Without noise, silence stays exactly silence.
 //
-// Rien n'est compensé en niveau : réduire la bande passante baisse la sonie. Un plafond doux (genou à 0,8)
-// arrondit les pics. Les valeurs sont ramenées dans leurs bornes (NaN compte pour 0). Si tous les champs sont nuls,
-// ou si sampleRate <= 0, le flux est renvoyé tel quel.
+// Nothing is compensated in level: reducing the bandwidth lowers the loudness. A soft ceiling (knee at 0.8)
+// rounds the peaks. Values are clamped to their bounds (NaN counts as 0). If all fields are zero,
+// or if sampleRate <= 0, the stream is returned as is.
 func LoFi(src io.Reader, sampleRate, channels int, s LoFiSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
 
-// stage construit l'étage lo-fi (nil s'il est sans effet).
+// stage builds the lo-fi stage (nil if it has no effect).
 func (s LoFiSettings) stage(fs float64, channels int) frameStage {
 	wobble := unitMix(s.Wobble)
 	l := newLoFi(fs, channels, s, lofiWowDeviation*wobble, lofiFlutterDev*wobble)
 	if l == nil {
-		return nil // pas de *lofi nul dans l'interface : le lecteur le prendrait pour un étage
+		return nil // no nil *lofi in the interface: the reader would take it for a stage
 	}
 	return l
 }
 
-// lofi est l'étage lo-fi.
+// lofi is the lo-fi stage.
 type lofi struct {
 	channels int
-	delay    int // retard moyen de la ligne de hauteur, en trames (la latence rattrapée)
+	delay    int // mean delay of the pitch line, in frames (the latency made up)
 
-	sats   []*saturator // saturation (peut être nil)
+	sats   []*saturator // saturation (may be nil)
 	invLin float64
 
-	lines []*modDelay // ligne à retard de chaque canal (nil sans Wobble)
+	lines []*modDelay // delay line of each channel (nil without Wobble)
 	wow   lfo
 	flut  lfo
-	wowD  float64 // amplitude du retard du wow, en échantillons
-	flutD float64 // et du flutter
+	wowD  float64 // amplitude of the wow delay, in samples
+	flutD float64 // and of the flutter
 
-	srStep  float64 // incrément de phase de l'échantillonneur-bloqueur (nil : 0)
+	srStep  float64 // phase increment of the sample-and-hold (nil: 0)
 	srPhase float64
 	held    []float64
 
-	step float64 // pas de quantification, échelle int16 (0 : aucune)
+	step float64 // quantization step, int16 scale (0: none)
 
-	filters [][]biquad // filtres de bande passante, par canal
+	filters [][]biquad // bandwidth filters, per channel
 
-	hiss   float64 // amplitude du souffle (avant normalisation)
+	hiss   float64 // hiss amplitude (before normalization)
 	hissLP []biquad
-	crack  float64 // probabilité de craquement par trame (0 : aucun)
-	click  float64 // valeur courante du craquement en cours (partagé)
-	clickK float64 // décroissance par trame
-	crackC float64 // Crackle, pour l'amplitude
+	crack  float64 // crackle probability per frame (0: none)
+	click  float64 // current value of the crackle in progress (shared)
+	clickK float64 // decay per frame
+	crackC float64 // Crackle, for the amplitude
 	rng    uint64
 }
 
-// newLoFi construit l'étage ; wowDev et flutterDev sont les écarts relatifs de hauteur (0,004 = ±0,4 %).
+// newLoFi builds the stage; wowDev and flutterDev are the relative pitch deviations (0.004 = ±0.4%).
 func newLoFi(fs float64, channels int, s LoFiSettings, wowDev, flutterDev float64) *lofi {
 	if fs <= 0 || channels < 1 {
 		return nil
@@ -132,11 +132,11 @@ func newLoFi(fs float64, channels int, s LoFiSettings, wowDev, flutterDev float6
 		if l.delay < 8 {
 			l.delay = 8
 		}
-		// écart de hauteur d (relatif) à la vitesse r : profondeur de retard d / (2π r) secondes
+		// pitch deviation d (relative) at speed r: delay depth d / (2π r) seconds
 		l.wowD = wowDev / (2 * math.Pi * lofiWowRateHz) * fs
 		l.flutD = flutterDev / (2 * math.Pi * lofiFlutterRateHz) * fs
 		maxD := l.wowD + l.flutD
-		if maxD > float64(l.delay)-3 { // le retard doit rester >= 2 échantillons pour l'interpolation
+		if maxD > float64(l.delay)-3 { // the delay must stay >= 2 samples for the interpolation
 			scale := (float64(l.delay) - 3) / maxD
 			l.wowD, l.flutD = l.wowD*scale, l.flutD*scale
 		}
@@ -148,7 +148,7 @@ func newLoFi(fs float64, channels int, s LoFiSettings, wowDev, flutterDev float6
 	}
 	if sr := clean(s.SampleRateHz); sr > 0 && sr < fs {
 		l.srStep = sr / fs
-		l.srPhase = 1 - l.srStep // le premier échantillon est pris, puis un tous les 1/srStep
+		l.srPhase = 1 - l.srStep // the first sample is taken, then one every 1/srStep
 		l.held = make([]float64, channels)
 		active = true
 	}
@@ -176,7 +176,7 @@ func newLoFi(fs float64, channels int, s LoFiSettings, wowDev, flutterDev float6
 	if h := unitMix(s.Hiss); h > 0 {
 		rmsDB := lofiHissBaseDB + lofiHissSpanDB*h
 		lp := onePole(fs, math.Min(lofiHissCutoffHz, fs/2*0.9), false)
-		// le souffle est un bruit blanc filtré : on normalise pour que son niveau efficace soit celui annoncé
+		// the hiss is filtered white noise: we normalize so that its RMS level is the announced one
 		probe := biquad{coef: lp}
 		var energy float64
 		for n := 0; n < 4096; n++ {
@@ -187,7 +187,7 @@ func newLoFi(fs float64, channels int, s LoFiSettings, wowDev, flutterDev float6
 			y := probe.process(x)
 			energy += y * y
 		}
-		l.hiss = 32768 * math.Pow(10, rmsDB/20) * math.Sqrt(3) / math.Sqrt(energy) // bruit uniforme : efficace = amplitude / √3
+		l.hiss = 32768 * math.Pow(10, rmsDB/20) * math.Sqrt(3) / math.Sqrt(energy) // uniform noise: RMS = amplitude / √3
 		for ch := 0; ch < channels; ch++ {
 			l.hissLP = append(l.hissLP, biquad{coef: lp})
 		}
@@ -212,7 +212,7 @@ func (l *lofi) latency() int {
 	return l.delay
 }
 
-// uniform renvoie un nombre dans [0, 1) (xorshift64*, graine fixe : le résultat ne dépend que du nombre de tirages).
+// uniform returns a number in [0, 1) (xorshift64*, fixed seed: the result only depends on the number of draws).
 func (l *lofi) uniform() float64 {
 	l.rng ^= l.rng >> 12
 	l.rng ^= l.rng << 25
@@ -262,7 +262,7 @@ func (l *lofi) apply(frame []float64) {
 		frame[ch] = y
 	}
 	if l.crack > 0 {
-		if l.uniform() < l.crack { // un craquement : signe et amplitude aléatoires
+		if l.uniform() < l.crack { // a crackle: random sign and amplitude
 			amp := 32768 * math.Pow(10, (lofiClickBaseDB+lofiClickSpanDB*l.crackC*(0.2+0.8*l.uniform()))/20)
 			if l.uniform() < 0.5 {
 				amp = -amp

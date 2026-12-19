@@ -8,7 +8,7 @@ import (
 )
 
 func ExampleParse() {
-	// ce que le fichier ne précise pas garde sa valeur par défaut : ici, seul le ratio du compresseur du rock change
+	// what the file does not specify keeps its default value: here, only the ratio of the rock compressor changes
 	c, err := config.Parse(strings.NewReader(`
 profiles:
   rock:
@@ -20,7 +20,7 @@ profiles:
 }
 
 func ExampleConfig_Profile() {
-	// nil est la configuration vide : les profils prédéfinis, tels quels
+	// nil is the empty configuration: the predefined profiles, as they are
 	var none *config.Config
 	rock, ok := none.Profile("rock")
 	fmt.Println(ok, rock.Compression.Ratio)
@@ -33,13 +33,13 @@ func ExampleConfig_Profile() {
 }
 
 func ExampleConfig_Validate() {
-	// les valeurs hors bornes sont refusées, pour tous les profils du fichier, utilisés ou non
+	// out-of-bounds values are refused, for all the profiles of the file, used or not
 	c, _ := config.Parse(strings.NewReader(`
 profiles:
-  mon-profil:
+  my-profile:
     bands:
       - {type: peaking, freq: 30000, gain: 3}
 `))
 	fmt.Println(c.Validate(44100))
-	// Output: config : profil "mon-profil" : bands[0] (peaking) : freq doit être dans ]0, 22050[ Hz (reçu 30000)
+	// Output: config: profile "my-profile": bands[0] (peaking): freq must be in ]0, 22050[ Hz (got 30000)
 }

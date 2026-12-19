@@ -1,16 +1,16 @@
 package fx
 
-// Plages utiles des curseurs, unités et types des paramètres, appliquées aux définitions au chargement. Un test
-// vérifie qu'aucun paramètre n'y manque et que les défauts et les extrémités des plages sont acceptés par la
-// validation de l'effet.
+// Useful slider ranges, units and types of the parameters, applied to the definitions at load time. A test
+// checks that no parameter is missing from it and that the defaults and the ends of the ranges are accepted by the
+// effect's validation.
 
-// bound donne les bornes du curseur d'un paramètre d'effet.
+// bound gives the slider bounds of an effect parameter.
 type bound struct {
 	lo, hi float64
 	log    bool
 }
 
-// fxBounds : plage utile de chaque paramètre.
+// fxBounds: useful range of each parameter.
 var fxBounds = map[string]map[string]bound{
 	"hpf":       {"freq": {20, 2000, true}, "order": {1, 8, false}},
 	"lpf":       {"freq": {200, 20000, true}, "order": {1, 8, false}},
@@ -28,7 +28,7 @@ var fxBounds = map[string]map[string]bound{
 	"transient": {"attack": {-1, 1, false}, "sustain": {-1, 1, false}},
 }
 
-// fxUnits : unité affichée, par effet et paramètre (le reste n'en a pas).
+// fxUnits: displayed unit, per effect and parameter (the rest have none).
 var fxUnits = map[string]string{
 	"freq": "Hz", "lowcut": "Hz", "highcut": "Hz", "samplerate": "Hz", "cutoff": "Hz", "damping@delay": "Hz",
 	"threshold": "dB", "makeup": "dB", "drive": "dB", "range": "dB",

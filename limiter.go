@@ -5,11 +5,11 @@ import (
 	"math"
 )
 
-// LimiterSettings décrit un limiteur de crête à anticipation (look-ahead).
+// LimiterSettings describes a look-ahead peak limiter.
 type LimiterSettings struct {
-	CeilingDB   float64 // plafond des crêtes en dBFS, ramené dans [-40, 0] (0 = pleine échelle)
-	LookaheadMs float64 // anticipation en ms, ramenée dans [0,1 ; 50] ; <= 0 → 5
-	ReleaseMs   float64 // temps de relâchement en ms ; <= 0 → 100
+	CeilingDB   float64 // peak ceiling in dBFS, clamped to [-40, 0] (0 = full scale)
+	LookaheadMs float64 // look-ahead in ms, clamped to [0.1, 50]; <= 0 → 5
+	ReleaseMs   float64 // release time in ms; <= 0 → 100
 }
 
 const (
@@ -17,63 +17,63 @@ const (
 	maxLookaheadMs     = 50.0
 	defaultLimitRelMs  = 100.0
 	minCeilingDB       = -40.0
-	limiterResync      = 1 << 16 // trames entre deux recalculs exacts de la moyenne glissante
+	limiterResync      = 1 << 16 // frames between two exact recomputations of the running average
 )
 
-// Limiter renvoie un flux PCM (s16le, entrelacé) dont aucune crête
-// d'échantillon ne dépasse le plafond CeilingDB.
+// Limiter returns a PCM stream (s16le, interleaved) in which no sample
+// peak exceeds the CeilingDB ceiling.
 //
-// Le limiteur lit à l'avance : le gain nécessaire pour chaque trame est calculé
-// LookaheadMs plus tôt, puis la réduction est étalée en rampe sur cette durée,
-// de sorte qu'elle est déjà complète quand le pic arrive (pas de distorsion
-// d'attaque comme avec un compresseur). Le relâchement est exponentiel. Le niveau est
-// détecté sur le canal le plus fort et le même gain s'applique à tous les canaux.
+// The limiter reads ahead: the gain needed for each frame is computed
+// LookaheadMs earlier, then the reduction is spread as a ramp over that duration,
+// so that it is already complete when the peak arrives (no attack
+// distortion as with a compressor). The release is exponential. The level is
+// detected on the loudest channel and the same gain applies to all channels.
 //
-// Le signal est retardé de l'anticipation en interne, mais le flux de sortie
-// est recalé : il a exactement la même longueur et le même alignement temporel
-// que l'entrée (le retard est rattrapé en vidant le tampon à la fin du flux).
-// Tant qu'aucune crête ne dépasse le plafond, le signal ressort bit à bit
-// identique.
+// The signal is delayed by the look-ahead internally, but the output stream
+// is realigned: it has exactly the same length and the same time alignment
+// as the input (the delay is made up by flushing the buffer at the end of the stream).
+// As long as no peak exceeds the ceiling, the signal comes out bit-for-bit
+// identical.
 //
-// Le plafond porte sur les valeurs d'échantillons, pas sur les crêtes
-// inter-échantillons (true peak) : un convertisseur en aval peut en reconstruire
-// qui dépassent de 1 à 2 dB. Un plafond de −1 dBFS laisse un peu de marge, mais pas assez avant un encodage mp3 à moins
-// de 320 kbit/s (docs/cretes-mp3.md).
+// The ceiling applies to sample values, not to inter-sample peaks
+// (true peak): a downstream converter can reconstruct some
+// that exceed it by 1 to 2 dB. A ceiling of −1 dBFS leaves a little margin, but not enough before an MP3 encoding at less
+// than 320 kbit/s (docs/mp3-peaks.md).
 //
-// Le flux est renvoyé tel quel si sampleRate <= 0 ou si CeilingDB est NaN.
+// The stream is returned as is if sampleRate <= 0 or if CeilingDB is NaN.
 func Limiter(src io.Reader, sampleRate, channels int, s LimiterSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{limit: &s})
 }
 
-// limiter : état d'un limiteur à anticipation. Pour la trame entrante n, avec
-// D trames d'avance :
+// limiter: state of a look-ahead limiter. For the incoming frame n, with
+// D frames of look-ahead:
 //
-//	g[n] = gain minimal qui garde la trame n sous le plafond
-//	m[n] = min g[n-D..n]                            (le gain est prêt D trames avant le pic)
-//	r[n] = m[n] aussitôt si plus bas, sinon remonte exponentiellement   (relâchement ; r <= m)
-//	G    = moyenne de r[n-D..n]                     (rampe d'attaque sur D trames)
+//	g[n] = minimal gain that keeps frame n under the ceiling
+//	m[n] = min g[n-D..n]                            (the gain is ready D frames before the peak)
+//	r[n] = m[n] immediately if lower, otherwise rises exponentially   (release; r <= m)
+//	G    = average of r[n-D..n]                     (attack ramp over D frames)
 //
-// et la trame sortie est x[n-D] × G. La fenêtre de G contient toujours m[n-D+i]
-// pour i = 0..D, chacun <= g[n-D] : le plafond est donc garanti.
+// and the output frame is x[n-D] × G. The window of G always contains m[n-D+i]
+// for i = 0..D, each <= g[n-D]: the ceiling is therefore guaranteed.
 type limiter struct {
 	channels int
 	delay    int // D
 	ceil     float64
-	rc       float64 // coefficient de relâchement
+	rc       float64 // release coefficient
 
-	frames []float64 // anneau des D+1 dernières trames d'entrée : frames[pos*channels+ch]
-	rs     []float64 // anneau des D+1 derniers r
-	sum    float64   // somme de rs
+	frames []float64 // ring of the last D+1 input frames: frames[pos*channels+ch]
+	rs     []float64 // ring of the last D+1 values of r
+	sum    float64   // sum of rs
 	rPrev  float64
-	n      int64 // nombre de trames reçues
+	n      int64 // number of frames received
 
-	// file monotone (minimum glissant de g sur D+1 trames), en anneau
+	// monotonic queue (sliding minimum of g over D+1 frames), as a ring
 	qIdx         []int64
 	qVal         []float64
 	qHead, qSize int
 }
 
-// newLimiter renvoie nil si le limiteur est sans effet.
+// newLimiter returns nil if the limiter has no effect.
 func newLimiter(fs float64, channels int, s *LimiterSettings) *limiter {
 	if s == nil || fs <= 0 || channels < 1 || math.IsNaN(s.CeilingDB) || math.IsNaN(s.LookaheadMs) || math.IsNaN(s.ReleaseMs) {
 		return nil
@@ -109,29 +109,29 @@ func newLimiter(fs float64, channels int, s *LimiterSettings) *limiter {
 	return l
 }
 
-// pushMin ajoute g (trame n) à la fenêtre glissante et renvoie son minimum.
+// pushMin adds g (frame n) to the sliding window and returns its minimum.
 func (l *limiter) pushMin(g float64) float64 {
 	c := len(l.qIdx)
-	for l.qSize > 0 && l.qVal[(l.qHead+l.qSize-1)%c] >= g { // les valeurs plus grandes ne seront jamais le minimum
+	for l.qSize > 0 && l.qVal[(l.qHead+l.qSize-1)%c] >= g { // larger values will never be the minimum
 		l.qSize--
 	}
 	t := (l.qHead + l.qSize) % c
 	l.qIdx[t], l.qVal[t] = l.n, g
 	l.qSize++
-	for l.qIdx[l.qHead] < l.n-int64(l.delay) { // sortie de la fenêtre
+	for l.qIdx[l.qHead] < l.n-int64(l.delay) { // leaving the window
 		l.qHead = (l.qHead + 1) % c
 		l.qSize--
 	}
 	return l.qVal[l.qHead]
 }
 
-// apply prend la trame entrante (échelle int16) et la remplace sur place par la
-// trame limitée, retardée de D trames. Elle renvoie false tant que le retard
-// n'est pas rempli : il n'y a alors pas encore de sortie.
+// apply takes the incoming frame (int16 scale) and replaces it in place with the
+// limited frame, delayed by D frames. It returns false as long as the delay
+// is not filled: there is then no output yet.
 func (l *limiter) apply(frame []float64) bool {
 	ring := l.delay + 1
 	pos := int(l.n % int64(ring))
-	old := int((l.n + 1) % int64(ring)) // trame n-D : la plus ancienne de l'anneau
+	old := int((l.n + 1) % int64(ring)) // frame n-D: the oldest in the ring
 
 	peak := 0.0
 	for _, y := range frame {
@@ -144,7 +144,7 @@ func (l *limiter) apply(frame []float64) bool {
 	m := l.pushMin(g)
 	r := m
 	if m > l.rPrev {
-		r = m + l.rc*(l.rPrev-m) // relâchement
+		r = m + l.rc*(l.rPrev-m) // release
 	}
 	l.rPrev = r
 	l.sum += r - l.rs[pos]
@@ -158,7 +158,7 @@ func (l *limiter) apply(frame []float64) bool {
 		frame[ch] = delayed * gain
 	}
 	l.n++
-	if l.n%limiterResync == 0 { // évite la dérive de la somme glissante
+	if l.n%limiterResync == 0 { // avoids drift of the running sum
 		l.sum = 0
 		for _, v := range l.rs {
 			l.sum += v

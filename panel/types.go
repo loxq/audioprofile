@@ -7,11 +7,11 @@ import (
 	"github.com/loxq/audioprofile"
 )
 
-// Les types de ce fichier sont ce qui circule en JSON entre la page et le serveur : tout ce que règle la page.
-// Les conversions vers les réglages de la bibliothèque n'en vérifient pas les bornes (c'est le travail de l'hôte, qui
-// connaît la fréquence d'échantillonnage) : elles ne refusent que ce qui n'a pas de sens, comme un type de bande inconnu.
+// The types in this file are what travels as JSON between the page and the server: everything the page tunes.
+// The conversions to the library's settings do not check their bounds (that is the job of the host, which
+// knows the sample rate): they only refuse what makes no sense, such as an unknown band type.
 
-// Band est une bande d'égalisation.
+// Band is an equalization band.
 type Band struct {
 	Type  string  `json:"type"`
 	Freq  float64 `json:"freq"`
@@ -20,7 +20,7 @@ type Band struct {
 	Order int     `json:"order"`
 }
 
-// Comp est un compresseur.
+// Comp is a compressor.
 type Comp struct {
 	Threshold float64 `json:"threshold"`
 	Ratio     float64 `json:"ratio"`
@@ -30,7 +30,7 @@ type Comp struct {
 	Makeup    float64 `json:"makeup"`
 }
 
-// Sat est la saturation d'un profil.
+// Sat is the saturation of a profile.
 type Sat struct {
 	Drive  float64 `json:"drive"`
 	Bias   float64 `json:"bias"`
@@ -38,20 +38,20 @@ type Sat struct {
 	Stages int     `json:"stages"`
 }
 
-// Multi est une compression multibande : len(Bands) = len(Crossovers)+1.
+// Multi is a multiband compression: len(Bands) = len(Crossovers)+1.
 type Multi struct {
 	Crossovers []float64 `json:"crossovers"`
 	Bands      []Comp    `json:"bands"`
 }
 
-// Limiter est un limiteur de crête.
+// Limiter is a peak limiter.
 type Limiter struct {
 	Ceiling   float64 `json:"ceiling"`
 	Lookahead float64 `json:"lookahead"`
 	Release   float64 `json:"release"`
 }
 
-// Profile est un profil complet ; un étage absent vaut null.
+// Profile is a complete profile; an absent stage is null.
 type Profile struct {
 	Bands       []Band   `json:"bands"`
 	Compression *Comp    `json:"compression"`
@@ -59,10 +59,10 @@ type Profile struct {
 	Multiband   *Multi   `json:"multiband"`
 	Width       float64  `json:"width"`
 	Limiter     *Limiter `json:"limiter"`
-	LevelOffset float64  `json:"levelOffset"` // LU ajoutés par le profil, compensés quand State.Level est renseigné
+	LevelOffset float64  `json:"levelOffset"` // LU added by the profile, compensated when State.Level is set
 }
 
-// Amp est un ampli à tubes.
+// Amp is a tube amplifier.
 type Amp struct {
 	Drive   float64 `json:"drive"`
 	Stages  int     `json:"stages"`
@@ -74,44 +74,44 @@ type Amp struct {
 	Output  float64 `json:"output"`
 }
 
-// FX est un effet de la chaîne, avec tous ses paramètres.
+// FX is an effect of the chain, with all its parameters.
 type FX struct {
 	Name    string             `json:"name"`
 	Enabled bool               `json:"enabled"`
 	Params  map[string]float64 `json:"params"`
 }
 
-// Kinds du traitement principal.
+// Kinds of the main processing.
 const (
 	KindNone    = "none"
 	KindProfile = "profile"
 	KindAmp     = "amp"
 )
 
-// State est tout ce que règle la page.
+// State is everything the page tunes.
 type State struct {
-	Kind      string   `json:"kind"` // KindProfile, KindAmp ou KindNone
+	Kind      string   `json:"kind"` // KindProfile, KindAmp or KindNone
 	Name      string   `json:"name"`
 	Intensity float64  `json:"intensity"`
-	Bypass    bool     `json:"bypass"` // true : l'original, pour comparer
-	Level     float64  `json:"level"`  // sonie de la source (LUFS) à retrouver en sortie ; 0 : inconnue
+	Bypass    bool     `json:"bypass"` // true: the original, for comparison
+	Level     float64  `json:"level"`  // loudness of the source (LUFS) to find again at the output; 0: unknown
 	Profile   *Profile `json:"profile,omitempty"`
 	Amp       *Amp     `json:"amp,omitempty"`
 	FX        []FX     `json:"fx"`
 }
 
-// CompFrom convertit un compresseur de la bibliothèque.
+// CompFrom converts a library compressor.
 func CompFrom(c audioprofile.CompressorSettings) Comp {
 	return Comp{c.ThresholdDB, c.Ratio, c.AttackMs, c.ReleaseMs, c.KneeDB, c.MakeupDB}
 }
 
-// Settings convertit vers la bibliothèque.
+// Settings converts to the library.
 func (c Comp) Settings() audioprofile.CompressorSettings {
 	return audioprofile.CompressorSettings{ThresholdDB: c.Threshold, Ratio: c.Ratio, AttackMs: c.Attack, ReleaseMs: c.Release, KneeDB: c.Knee, MakeupDB: c.Makeup}
 }
 
-// ProfileFrom convertit les réglages d'un profil. Les valeurs par défaut de la bibliothèque (Q et ordre nuls) sont
-// rendues explicites, pour que la page ait une valeur à montrer : le son est le même.
+// ProfileFrom converts the settings of a profile. The library's default values (zero Q and order) are
+// made explicit, so that the page has a value to show: the sound is the same.
 func ProfileFrom(s audioprofile.ProfileSettings) *Profile {
 	pp := &Profile{Bands: []Band{}, Width: s.Width, LevelOffset: s.LevelOffsetLU}
 	for _, b := range s.Bands {
@@ -147,13 +147,13 @@ func ProfileFrom(s audioprofile.ProfileSettings) *Profile {
 	return pp
 }
 
-// Settings convertit vers la bibliothèque.
+// Settings converts to the library.
 func (pp *Profile) Settings() (audioprofile.ProfileSettings, error) {
 	var s audioprofile.ProfileSettings
 	for i, b := range pp.Bands {
 		t, ok := audioprofile.ParseBandType(b.Type)
 		if !ok {
-			return s, fmt.Errorf("bands[%d] : type %q inconnu", i, b.Type)
+			return s, fmt.Errorf("bands[%d]: unknown type %q", i, b.Type)
 		}
 		s.Bands = append(s.Bands, audioprofile.Band{Type: t, FreqHz: b.Freq, GainDB: b.Gain, Q: b.Q, Order: b.Order})
 	}
@@ -179,32 +179,32 @@ func (pp *Profile) Settings() (audioprofile.ProfileSettings, error) {
 	return s, nil
 }
 
-// AmpFrom convertit les réglages d'un ampli.
+// AmpFrom converts the settings of an amp.
 func AmpFrom(s audioprofile.TubeAmpSettings) *Amp {
 	return &Amp{s.DriveDB, s.Stages, s.Bias, s.BassDB, s.MidDB, s.TrebleDB, s.Cabinet, s.OutputDB}
 }
 
-// Settings convertit vers la bibliothèque.
+// Settings converts to the library.
 func (a *Amp) Settings() audioprofile.TubeAmpSettings {
 	return audioprofile.TubeAmpSettings{DriveDB: a.Drive, Stages: a.Stages, Bias: a.Bias, BassDB: a.Bass, MidDB: a.Mid, TrebleDB: a.Treble, Cabinet: a.Cabinet, OutputDB: a.Output}
 }
 
-// MeterSide est la mesure d'un côté de la chaîne (avant ou après le traitement). Les niveaux sont en dBFS, la sonie en
-// LUFS ; -120 signifie silence ou valeur pas encore connue.
+// MeterSide is the measurement of one side of the chain (before or after the processing). Levels are in dBFS, loudness in
+// LUFS; -120 means silence or a value not yet known.
 type MeterSide struct {
-	PeakDB        []float64 `json:"peakDb"`    // par canal : crête d'échantillon sur les 200 dernières ms
-	RMSDB         []float64 `json:"rmsDb"`     // par canal : niveau efficace sur les 300 dernières ms
-	Clips         int64     `json:"clips"`     // échantillons à la pleine échelle depuis le début (cumul)
-	MomentaryLUFS float64   `json:"momentary"` // sonie sur 400 ms
-	ShortTermLUFS float64   `json:"shortTerm"` // sonie sur 3 s
-	Spectrum      []float64 `json:"spectrum"`  // niveau de chaque bande de Schema.MeterFreqs
+	PeakDB        []float64 `json:"peakDb"`    // per channel: sample peak over the last 200 ms
+	RMSDB         []float64 `json:"rmsDb"`     // per channel: RMS level over the last 300 ms
+	Clips         int64     `json:"clips"`     // samples at full scale since the start (cumulative)
+	MomentaryLUFS float64   `json:"momentary"` // loudness over 400 ms
+	ShortTermLUFS float64   `json:"shortTerm"` // loudness over 3 s
+	Spectrum      []float64 `json:"spectrum"`  // level of each band of Schema.MeterFreqs
 }
 
-// MeterFrame est une image de mesures : le flux avant la chaîne, le flux après, et la courbe de l'égaliseur.
+// MeterFrame is a frame of measurements: the stream before the chain, the stream after, and the equalizer curve.
 type MeterFrame struct {
 	In  MeterSide `json:"in"`
 	Out MeterSide `json:"out"`
-	// Curve est le gain (dB) de l'égaliseur en vigueur à chaque fréquence de Schema.MeterFreqs, à tracer sur le spectre ;
-	// vide quand il n'y en a pas (ampli, aucun traitement, original).
+	// Curve is the gain (dB) of the equalizer in force at each frequency of Schema.MeterFreqs, to draw over the spectrum;
+	// empty when there is none (amp, no processing, original).
 	Curve []float64 `json:"curve,omitempty"`
 }

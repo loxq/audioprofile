@@ -7,7 +7,7 @@ import (
 	"testing/iotest"
 )
 
-// fakeDelaySpec est un effet de test : un simple retard de n trames, qui annonce sa latence.
+// fakeDelaySpec is a test effect: a plain delay of n frames, which announces its latency.
 type fakeDelaySpec struct{ n int }
 
 func (f fakeDelaySpec) stage(fs float64, channels int) frameStage {
@@ -46,9 +46,9 @@ func runChain(t *testing.T, in []byte, ch int, c chain) []byte {
 	return out
 }
 
-// Un effet qui retarde sa sortie de n trames et le déclare : le flux garde sa longueur et son alignement,
-// à la trame près (une impulsion ressort à la trame où elle est entrée), comme pour le limiteur, y compris sur
-// une entrée plus courte que la latence.
+// An effect that delays its output by n frames and declares it: the stream keeps its length and its alignment,
+// to the frame (an impulse comes out at the frame where it went in), as with the limiter, including on
+// an input shorter than the latency.
 func TestEffectLatencyIsCompensated(t *testing.T) {
 	for _, n := range []int{1, 50, 176, 1000} {
 		for _, frames := range []int{10, 49, 176, 177, 3000} {
@@ -57,22 +57,22 @@ func TestEffectLatencyIsCompensated(t *testing.T) {
 			in := interleave(v, v)
 			out := runChain(t, in, 2, chain{effects: []effectSpec{fakeDelaySpec{n}}})
 			if !bytes.Equal(in, out) {
-				t.Fatalf("latence %d, %d trames : le flux doit ressortir identique (longueur %d/%d)", n, frames, len(out), len(in))
+				t.Fatalf("latency %d, %d frames: the stream must come out identical (length %d/%d)", n, frames, len(out), len(in))
 			}
 		}
 	}
 }
 
-// La latence des effets s'ajoute, et se combine avec celle du limiteur : même alignement, même longueur.
+// The latency of the effects adds up, and combines with that of the limiter: same alignment, same length.
 func TestEffectLatencyWithLimiterAndStacking(t *testing.T) {
 	v := make([]float64, 5000)
 	v[2000], v[2001] = 9000, -7000
 	in := interleave(v)
 	c := chain{effects: []effectSpec{fakeDelaySpec{120}, fakeDelaySpec{77}}, limit: &LimiterSettings{CeilingDB: -1, LookaheadMs: 5}}
 	if out := runChain(t, in, 1, c); !bytes.Equal(in, out) {
-		t.Errorf("deux effets à latence et un limiteur : le flux doit ressortir identique (longueur %d/%d)", len(out), len(in))
+		t.Errorf("two effects with latency and a limiter: the stream must come out identical (length %d/%d)", len(out), len(in))
 	}
-	// un signal qui dépasse le plafond : alignement conservé (le limiteur agit, mais au même endroit)
+	// a signal above the ceiling: alignment preserved (the limiter acts, but at the same place)
 	hot := make([]float64, 5000)
 	hot[3000] = 32000
 	out := samples(runChain(t, interleave(hot), 1, c))
@@ -83,11 +83,11 @@ func TestEffectLatencyWithLimiterAndStacking(t *testing.T) {
 		}
 	}
 	if len(out) != 5000 || peakAt != 3000 {
-		t.Errorf("longueur %d, crête à la trame %d : attendu 5000 et 3000", len(out), peakAt)
+		t.Errorf("length %d, peak at frame %d: want 5000 and 3000", len(out), peakAt)
 	}
 }
 
-// Lecture octet par octet ou source qui rend données et EOF ensemble : même résultat.
+// Byte-by-byte read or a source that returns data and EOF together: same result.
 func TestEffectLatencyStreaming(t *testing.T) {
 	v := make([]float64, 4000)
 	for i := range v {
@@ -96,15 +96,15 @@ func TestEffectLatencyStreaming(t *testing.T) {
 	in := interleave(v, v)
 	c := chain{effects: []effectSpec{fakeDelaySpec{200}}}
 	for name, r := range map[string]io.Reader{
-		"octet par octet": iotest.OneByteReader(newChainReader(bytes.NewReader(in), 44100, 2, c)),
-		"données + EOF":   newChainReader(iotest.DataErrReader(bytes.NewReader(in)), 44100, 2, c),
+		"byte by byte": iotest.OneByteReader(newChainReader(bytes.NewReader(in), 44100, 2, c)),
+		"data + EOF":   newChainReader(iotest.DataErrReader(bytes.NewReader(in)), 44100, 2, c),
 	} {
 		if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, in) {
-			t.Errorf("%s : résultat différent (err=%v, %d octets)", name, err, len(got))
+			t.Errorf("%s: different result (err=%v, %d bytes)", name, err, len(got))
 		}
 	}
-	// octets en trop en fin de flux : ignorés
+	// extra bytes at the end of the stream: ignored
 	if got := runChain(t, append(append([]byte{}, in...), 1, 2, 3), 2, c); !bytes.Equal(got, in) {
-		t.Error("octets en trop : la sortie doit rester celle des trames complètes")
+		t.Error("extra bytes: the output must stay that of the complete frames")
 	}
 }

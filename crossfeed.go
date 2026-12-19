@@ -5,11 +5,11 @@ import (
 	"math"
 )
 
-// CrossfeedSettings règle le crossfeed pour casque.
+// CrossfeedSettings configures the crossfeed for headphones.
 type CrossfeedSettings struct {
-	Strength float64 // de 0 (sans effet) à 1 (graves presque ramenés au centre) ; 0,5 à 0,7 est un réglage courant
-	CutoffHz float64 // fréquence en dessous de laquelle les canaux se mélangent ; <= 0 → 700
-	DelayMs  float64 // retard du signal croisé, de 0 à 1 ms ; 0 par défaut (voir la description)
+	Strength float64 // from 0 (no effect) to 1 (bass almost brought to the center); 0.5 to 0.7 is a common setting
+	CutoffHz float64 // frequency below which the channels mix; <= 0 → 700
+	DelayMs  float64 // delay of the crossed signal, from 0 to 1 ms; 0 by default (see the description)
 }
 
 const (
@@ -17,32 +17,32 @@ const (
 	maxCrossfeedDelay  = 1.0 // ms
 )
 
-// Crossfeed renvoie un flux PCM (s16le, entrelacé) adapté à l'écoute au casque : il mélange un peu de chaque
-// canal dans l'autre, comme le fait l'air entre deux enceintes, ce qui réduit la fatigue d'écoute d'un mixage
-// stéréo qui isole trop les deux oreilles (une guitare à gauche, une basse à droite). C'est l'inverse de
-// StereoWidth, qui élargit l'image pour les enceintes.
+// Crossfeed returns a PCM stream (s16le, interleaved) suited to headphone listening: it mixes a little of each
+// channel into the other, as the air does between two speakers, which reduces the listening fatigue of a stereo
+// mix that isolates the two ears too much (a guitar on the left, a bass on the right). It is the inverse of
+// StereoWidth, which widens the image for speakers.
 //
-// Chaque canal reçoit une part du canal opposé filtré par un passe-bas du premier ordre à CutoffHz, et perd la
-// part équivalente de lui-même :
+// Each channel receives a share of the opposite channel filtered by a first-order low-pass at CutoffHz, and loses the
+// equivalent share of itself:
 //
-//	G' = G + k × (PB(D) − PB(G))      D' = D + k × (PB(G) − PB(D))      avec k = Strength / 2
+//	L' = L + k × (LP(R) − LP(L))      R' = R + k × (LP(L) − LP(R))      with k = Strength / 2
 //
-// En termes milieu / côté, le milieu (G + D) n'est jamais touché, donc le résultat reste compatible mono et un son
-// au centre ressort à l'identique ; seul le côté (G − D) est réduit sous CutoffHz, d'un facteur voisin de
-// (1 − Strength) à basse fréquence : Strength = 0,6 réduit le côté de 7,5 dB à 100 Hz, Strength = 1 de 17 dB (le déphasage du
-// passe-bas empêche l'annulation exacte). Au-dessus de quelques fois CutoffHz, rien ne bouge.
+// In mid/side terms, the mid (L + R) is never touched, so the result stays mono-compatible and a sound
+// at the center comes out identical; only the side (L − R) is reduced below CutoffHz, by a factor close to
+// (1 − Strength) at low frequency: Strength = 0.6 reduces the side by 7.5 dB at 100 Hz, Strength = 1 by 17 dB (the phase shift of the
+// low-pass prevents exact cancellation). Above a few times CutoffHz, nothing moves.
 //
-// DelayMs retarde le signal croisé (0,25 ms environ imite la différence de temps entre les deux oreilles),
-// ce qui donne plus de profondeur mais colore les sons du centre entre 300 Hz et 1 kHz (jusqu'à environ 2,4 dB à Strength = 0,6) : le
-// milieu n'est alors plus rigoureusement préservé. Il vaut 0 par défaut.
+// DelayMs delays the crossed signal (about 0.25 ms imitates the time difference between the two ears),
+// which gives more depth but colors center sounds between 300 Hz and 1 kHz (up to about 2.4 dB at Strength = 0.6): the
+// mid is then no longer strictly preserved. It is 0 by default.
 //
-// Seuls les flux stéréo (channels = 2) sont traités. Sans effet (flux identique) si Strength est nul ou NaN, si
-// sampleRate <= 0 ou si CutoffHz est >= Nyquist. Les valeurs sont ramenées dans leurs bornes.
+// Only stereo streams (channels = 2) are processed. No effect (identical stream) if Strength is zero or NaN, if
+// sampleRate <= 0 or if CutoffHz is >= Nyquist. Values are clamped to their bounds.
 func Crossfeed(src io.Reader, sampleRate, channels int, s CrossfeedSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
 
-// stage construit l'étage de crossfeed (nil s'il est sans effet).
+// stage builds the crossfeed stage (nil if it has no effect).
 func (s CrossfeedSettings) stage(fs float64, channels int) frameStage {
 	strength := s.Strength
 	if math.IsNaN(strength) {
@@ -71,15 +71,15 @@ func (s CrossfeedSettings) stage(fs float64, channels int) frameStage {
 
 type crossfeed struct {
 	k    float64
-	d    int // retard du signal croisé, en trames
+	d    int // delay of the crossed signal, in frames
 	lp   [2]biquad
-	ring [2][]float64 // retard du passe-bas de chaque canal
+	ring [2][]float64 // delay of each channel's low-pass
 	pos  int
 }
 
 func (c *crossfeed) apply(frame []float64) {
 	lpL, lpR := c.lp[0].process(frame[0]), c.lp[1].process(frame[1])
-	crossL, crossR := lpL, lpR // ce que chaque canal envoie à l'autre
+	crossL, crossR := lpL, lpR // what each channel sends to the other
 	if c.d > 0 {
 		crossL, crossR = c.ring[0][c.pos], c.ring[1][c.pos]
 		c.ring[0][c.pos], c.ring[1][c.pos] = lpL, lpR

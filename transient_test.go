@@ -17,8 +17,8 @@ func shape(t *testing.T, in []byte, ch int, s TransientSettings) []byte {
 	return out
 }
 
-// pluck : un son qui part d'un coup (attaque brutale) et s'éteint en exponentielle, comme un
-// coup de caisse claire. La silence avant et après laisse les enveloppes retomber. Niveau crête levelDB.
+// pluck: a sound that starts all at once (sharp attack) and decays exponentially, like a
+// snare hit. The silence before and after lets the envelopes fall back. Peak level levelDB.
 func pluck(fs int, levelDB, freq, decayMs float64) []float64 {
 	n := fs * 2
 	out := make([]float64, n)
@@ -40,7 +40,7 @@ func rmsRange(v []float64, from, to int) float64 {
 
 func floats(pcm []byte) []float64 { return sampleFloats(pcm) }
 
-// gainDB mesure, en dB, le rapport des niveaux efficaces sur une fenêtre.
+// gainDB measures, in dB, the ratio of RMS levels over a window.
 func windowGainDB(in, out []float64, from, to int) float64 {
 	return 20 * math.Log10(rmsRange(out, from, to)/rmsRange(in, from, to))
 }
@@ -49,22 +49,22 @@ func TestTransientNoEffectIsBitExact(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -12, 200, 80), pluck(fs, -14, 300, 60))
 	for name, s := range map[string]TransientSettings{
-		"zéro":   {},
+		"zero":   {},
 		"NaN":    {Attack: math.NaN(), Sustain: math.NaN()},
-		"zéro 2": {Attack: 0, Sustain: math.Copysign(0, -1)},
+		"zero 2": {Attack: 0, Sustain: math.Copysign(0, -1)},
 	} {
 		if out := shape(t, in, 2, s); !bytes.Equal(in, out) {
-			t.Errorf("%s : le signal doit rester intact", name)
+			t.Errorf("%s: the signal must stay intact", name)
 		}
 	}
 	if out, _ := io.ReadAll(TransientShaper(bytes.NewReader(in), 0, 2, TransientSettings{Attack: 1})); !bytes.Equal(in, out) {
-		t.Error("sampleRate 0 : le signal doit rester intact")
+		t.Error("sampleRate 0: the signal must stay intact")
 	}
 }
 
-// Le test qui décide du bon fonctionnement : un son stable n'est pas touché, même aux réglages
-// extrêmes et même dans les basses, où l'ondulation de l'enveloppe se transformerait en
-// modulation. Niveau à ±0,2 dB et distorsion sous −45 dB, à deux niveaux d'entrée.
+// The test that decides whether it works: a steady sound is not touched, even at extreme
+// settings and even in the bass, where the envelope ripple would turn into
+// modulation. Level within ±0.2 dB and distortion below −45 dB, at two input levels.
 func TestTransientSteadyTonesAreUntouched(t *testing.T) {
 	const fs = 44100
 	for _, f := range []float64{40, 50, 100, 1000, 8000} {
@@ -72,8 +72,8 @@ func TestTransientSteadyTonesAreUntouched(t *testing.T) {
 			in := tone(f, ampOf(lv), fs, 3*fs)
 			for _, s := range []TransientSettings{{Attack: 1, Sustain: 1}, {Attack: -1, Sustain: -1}, {Attack: 1}, {Sustain: -1}} {
 				out := shape(t, in, 1, s)
-				a, o := floats(in)[fs:], floats(out)[fs:] // on ignore la première seconde
-				// meilleur gain g tel que o ≈ g·a, puis énergie de l'écart
+				a, o := floats(in)[fs:], floats(out)[fs:] // we ignore the first second
+				// best gain g such that o ≈ g·a, then the energy of the residual
 				var ao, aa float64
 				for i := range a {
 					ao += a[i] * o[i]
@@ -87,21 +87,21 @@ func TestTransientSteadyTonesAreUntouched(t *testing.T) {
 				}
 				gDB, resDB := 20*math.Log10(g), 10*math.Log10(res/(g*g*aa))
 				if math.Abs(gDB) > 0.2 || resDB > -45 {
-					t.Errorf("%g Hz à %g dBFS, réglage %+v : gain %.3f dB, écart résiduel %.1f dB (attendu ±0,2 et < −45)", f, lv, s, gDB, resDB)
+					t.Errorf("%g Hz at %g dBFS, setting %+v: gain %.3f dB, residual %.1f dB (want ±0.2 and < −45)", f, lv, s, gDB, resDB)
 				}
 			}
 		}
 	}
 }
 
-// Attack agit sur les premières millisecondes, pas sur la queue ; Sustain l'inverse.
+// Attack acts on the first milliseconds, not on the tail; Sustain the opposite.
 func TestTransientAttackAndSustainActOnTheirOwnPart(t *testing.T) {
 	const fs = 44100
 	const onset = fs / 2
 	in := pluck(fs, -14, 180, 90)
 	pcm := interleave(in)
-	first := [2]int{onset, onset + fs/100}               // 10 premières ms
-	tail := [2]int{onset + fs*15/100, onset + fs*40/100} // de 150 à 400 ms après l'attaque
+	first := [2]int{onset, onset + fs/100}               // first 10 ms
+	tail := [2]int{onset + fs*15/100, onset + fs*40/100} // from 150 to 400 ms after the attack
 	g := func(s TransientSettings) (head, queue float64) {
 		out := floats(shape(t, pcm, 1, s))
 		return windowGainDB(in, out, first[0], first[1]), windowGainDB(in, out, tail[0], tail[1])
@@ -112,53 +112,53 @@ func TestTransientAttackAndSustainActOnTheirOwnPart(t *testing.T) {
 		headMin, headMax float64
 		tailMin, tailMax float64
 	}{
-		{"attaque +1", TransientSettings{Attack: 1}, 3, 12.1, -1, 1},
-		{"attaque −1", TransientSettings{Attack: -1}, -12.1, -3, -1, 1},
+		{"attack +1", TransientSettings{Attack: 1}, 3, 12.1, -1, 1},
+		{"attack −1", TransientSettings{Attack: -1}, -12.1, -3, -1, 1},
 		{"tenue +1", TransientSettings{Sustain: 1}, -1.5, 1.5, 3, 12.1},
-		{"tenue −1", TransientSettings{Sustain: -1}, -1.5, 1.5, -12.1, -3},
+		{"sustain −1", TransientSettings{Sustain: -1}, -1.5, 1.5, -12.1, -3},
 	} {
 		head, queue := g(tc.s)
-		t.Logf("%-10s : 10 premières ms %+.1f dB, queue %+.1f dB", tc.name, head, queue)
+		t.Logf("%-10s: first 10 ms %+.1f dB, tail %+.1f dB", tc.name, head, queue)
 		if head < tc.headMin || head > tc.headMax {
-			t.Errorf("%s : début %+.1f dB, attendu entre %+.1f et %+.1f", tc.name, head, tc.headMin, tc.headMax)
+			t.Errorf("%s: start %+.1f dB, want between %+.1f and %+.1f", tc.name, head, tc.headMin, tc.headMax)
 		}
 		if queue < tc.tailMin || queue > tc.tailMax {
-			t.Errorf("%s : queue %+.1f dB, attendu entre %+.1f et %+.1f", tc.name, queue, tc.tailMin, tc.tailMax)
+			t.Errorf("%s: tail %+.1f dB, want between %+.1f and %+.1f", tc.name, queue, tc.tailMin, tc.tailMax)
 		}
 	}
-	// l'effet croît avec le réglage
+	// the effect grows with the setting
 	h1, _ := g(TransientSettings{Attack: 0.3})
 	h2, _ := g(TransientSettings{Attack: 1})
 	if !(h1 > 0.5 && h2 > h1+1) {
-		t.Errorf("attaque : %+.1f dB à 0,3 puis %+.1f dB à 1, l'effet doit croître", h1, h2)
+		t.Errorf("attack: %+.1f dB at 0.3 then %+.1f dB at 1, the effect must grow", h1, h2)
 	}
 }
 
-// Le même son à deux niveaux est traité de la même façon : l'effet suit la forme, pas le niveau.
+// The same sound at two levels is treated the same way: the effect follows the shape, not the level.
 func TestTransientIsLevelIndependent(t *testing.T) {
 	const fs = 44100
 	const onset = fs / 2
 	var heads []float64
-	for _, lv := range []float64{-40, -30, -20} { // sous le plafond doux, qui comprimerait les pics les plus forts
+	for _, lv := range []float64{-40, -30, -20} { // under the soft ceiling, which would compress the loudest peaks
 		in := pluck(fs, lv, 180, 90)
 		out := floats(shape(t, interleave(in), 1, TransientSettings{Attack: 1}))
 		heads = append(heads, windowGainDB(in, out, onset, onset+fs/100))
 	}
-	t.Logf("gain sur l'attaque à −40 / −30 / −20 dBFS : %+.2f / %+.2f / %+.2f dB", heads[0], heads[1], heads[2])
+	t.Logf("gain on the attack at −40 / −30 / −20 dBFS: %+.2f / %+.2f / %+.2f dB", heads[0], heads[1], heads[2])
 	for _, h := range heads {
 		if math.Abs(h-heads[1]) > 1 {
-			t.Errorf("gains %v : écart > 1 dB entre niveaux", heads)
+			t.Errorf("gains %v: gap > 1 dB between levels", heads)
 		}
 	}
 }
 
-// Détection liée : un seul gain pour les deux canaux, dicté par le plus fort.
+// Linked detection: a single gain for both channels, dictated by the loudest.
 func TestTransientLinkedStereo(t *testing.T) {
 	const fs = 44100
 	left := pluck(fs, -12, 200, 90)
 	right := make([]float64, len(left))
 	for i := range right {
-		right[i] = math.Round(ampOf(-30) * math.Sin(2*math.Pi*500*float64(i)/fs)) // sinus faible et stable
+		right[i] = math.Round(ampOf(-30) * math.Sin(2*math.Pi*500*float64(i)/fs)) // weak, steady sine
 	}
 	out := shape(t, interleave(left, right), 2, TransientSettings{Attack: 1, Sustain: 1})
 	lo, ro := channel(out, 0), channel(out, 1)
@@ -172,17 +172,17 @@ func TestTransientLinkedStereo(t *testing.T) {
 		worst = math.Max(worst, math.Abs(20*math.Log10(math.Abs(gl)/math.Abs(gr))))
 	}
 	if worst > 0.1 {
-		t.Errorf("gains gauche et droite différents de %.3f dB", worst)
+		t.Errorf("left and right gains differ by %.3f dB", worst)
 	}
-	// et le sinus stable de droite a bien été modifié par le gain dicté par la gauche
+	// and the steady sine on the right was indeed modified by the gain dictated by the left
 	if windowGainDB(right, floats(channelsToPCM(ro)), fs/2, fs/2+fs/100) < 2 {
-		t.Error("le canal droit doit suivre le gain de l'attaque du canal gauche")
+		t.Error("the right channel must follow the attack gain of the left channel")
 	}
 }
 
 func channelsToPCM(c []int16) []byte { return pcm16(c) }
 
-// Sous −70 dBFS rien n'est touché (pas de pompage du bruit de fond), et le silence reste silence.
+// Below −70 dBFS nothing is touched (no pumping of the noise floor), and silence stays silence.
 func TestTransientLeavesQuietNoiseAndSilence(t *testing.T) {
 	const fs = 44100
 	noise := make([]float64, fs)
@@ -192,26 +192,26 @@ func TestTransientLeavesQuietNoiseAndSilence(t *testing.T) {
 		noise[i] = float64(int16(seed>>16)) / 32768 * 5 // ≈ ±5 LSB : −76 dBFS
 	}
 	for i := range noise {
-		noise[i] = math.Round(noise[i] * 32768 / 5 * 3 / 32768 * 5) // quelques LSB
+		noise[i] = math.Round(noise[i] * 32768 / 5 * 3 / 32768 * 5) // a few LSB
 	}
 	in := interleave(noise)
 	if out := shape(t, in, 1, TransientSettings{Attack: 1, Sustain: 1}); !bytes.Equal(in, out) {
-		t.Error("le bruit sous −70 dBFS doit rester intact")
+		t.Error("noise below −70 dBFS must stay intact")
 	}
 	silence := make([]byte, 2*fs)
 	if out := shape(t, silence, 1, TransientSettings{Attack: 1, Sustain: 1}); !bytes.Equal(silence, out) {
-		t.Error("le silence doit rester silence")
+		t.Error("silence must stay silence")
 	}
 }
 
-// Le plafond doux : une attaque renforcée sur un signal fort ne fait jamais écrêter.
+// The soft ceiling: a boosted attack on a loud signal never clips.
 func TestTransientNoHardClip(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -0.5, 150, 100), pluck(fs, -0.5, 250, 100))
 	out := shape(t, in, 2, TransientSettings{Attack: 1})
 	for _, v := range samples(out) {
 		if v >= 32767 || v <= -32768 {
-			t.Fatalf("échantillon écrêté (%d)", v)
+			t.Fatalf("clipped sample (%d)", v)
 		}
 	}
 }
@@ -220,33 +220,33 @@ func TestTransientClampsSettings(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -14, 180, 90))
 	if !bytes.Equal(shape(t, in, 1, TransientSettings{Attack: 7, Sustain: -9}), shape(t, in, 1, TransientSettings{Attack: 1, Sustain: -1})) {
-		t.Error("les réglages hors de [-1, 1] doivent être ramenés dedans")
+		t.Error("settings outside [-1, 1] must be clamped")
 	}
 	if !bytes.Equal(shape(t, in, 1, TransientSettings{Attack: 0.5, Sustain: math.NaN()}), shape(t, in, 1, TransientSettings{Attack: 0.5})) {
-		t.Error("NaN doit compter pour 0")
+		t.Error("NaN must count as 0")
 	}
 }
 
-// Longueur conservée, lecture fragmentée identique, états propres à chaque flux.
+// Length preserved, fragmented read identical, states specific to each stream.
 func TestTransientStreaming(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -14, 180, 90)[:30000], pluck(fs, -16, 260, 70)[:30000])
 	s := TransientSettings{Attack: 0.8, Sustain: -0.4}
 	want := shape(t, in, 2, s)
 	if len(want) != len(in) {
-		t.Fatalf("longueur %d, attendu %d", len(want), len(in))
+		t.Fatalf("length %d, want %d", len(want), len(in))
 	}
 	if bytes.Equal(want, in) {
-		t.Fatal("le traitement doit modifier le signal")
+		t.Fatal("the processing must modify the signal")
 	}
 	got, err := io.ReadAll(iotest.OneByteReader(TransientShaper(bytes.NewReader(in), fs, 2, s)))
 	if err != nil || !bytes.Equal(got, want) {
-		t.Errorf("la lecture fragmentée doit donner le même résultat (err=%v)", err)
+		t.Errorf("the fragmented read must give the same result (err=%v)", err)
 	}
 }
 
-// Sur une boucle de batterie synthétique, Attack > 0 augmente le facteur de crête
-// (crête / efficace) et Attack < 0 le diminue.
+// On a synthetic drum loop, Attack > 0 increases the crest factor
+// (peak / RMS) and Attack < 0 decreases it.
 func TestTransientChangesCrestFactor(t *testing.T) {
 	const fs = 44100
 	n := 4 * fs
@@ -268,8 +268,8 @@ func TestTransientChangesCrestFactor(t *testing.T) {
 	base := crest(loop)
 	up := crest(floats(shape(t, interleave(loop), 1, TransientSettings{Attack: 0.8})))
 	down := crest(floats(shape(t, interleave(loop), 1, TransientSettings{Attack: -0.8})))
-	t.Logf("facteur de crête : %.1f dB (original), %.1f dB (attaque +0,8), %.1f dB (attaque −0,8)", base, up, down)
+	t.Logf("crest factor: %.1f dB (original), %.1f dB (attack +0.8), %.1f dB (attack −0.8)", base, up, down)
 	if !(up > base+0.5 && down < base-0.5) {
-		t.Errorf("crête %.1f → %.1f / %.1f dB : Attack doit l'augmenter ou la diminuer", base, up, down)
+		t.Errorf("peak %.1f → %.1f / %.1f dB: Attack must increase or decrease it", base, up, down)
 	}
 }

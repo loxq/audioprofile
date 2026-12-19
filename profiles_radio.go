@@ -1,34 +1,34 @@
 package audioprofile
 
-// Profils « radio » : chaîne de traitement de diffusion, dans l'ordre
+// "Radio" profiles: broadcast processing chain, in order
 //
-//	égalisation → AGC (compresseur lent) → compression multibande → saturation
-//	→ élargissement stéréo → limiteur à −1 dBFS
+//	equalization → AGC (slow compressor) → multiband compression → saturation
+//	→ stereo widening → limiter at −1 dBFS
 //
-// inspirée de la structure des processeurs de diffusion (nettoyage, niveau,
-// mise en forme par bandes, limitation). Les réglages sont des points de départ
-// choisis par mesure, pas une copie d'un produit existant.
+// inspired by the structure of broadcast processors (cleaning, level,
+// per-band shaping, limiting). The settings are starting points
+// chosen by measurement, not a copy of an existing product.
 //
-// Contrairement aux autres profils, leur niveau n'est pas calé sur celui de l'entrée :
-// il converge vers une valeur commune. Un morceau calme ou moyen sort plus fort, un
-// master déjà très fort sort plus faible (sonie intégrée mesurée : de −4,5 à +8,3 LU selon le morceau), et
-// les crêtes ne dépassent jamais le plafond. La plage de sonie est réduite de 0,9 à 5,4 LU
-// (compression et limitation) ; si le son paraît plus vivant, c'est plutôt par le
-// relâchement lent des bandes graves, la présence des médiums et des aigus et
-// l'élargissement stéréo.
+// Unlike the other profiles, their level is not calibrated to that of the input:
+// it converges toward a common value. A quiet or average track comes out louder, an
+// already very loud master comes out quieter (integrated loudness measured: from −4.5 to +8.3 LU depending on the track), and
+// the peaks never exceed the ceiling. The loudness range is reduced by 0.9 to 5.4 LU
+// (compression and limiting); if the sound seems more lively, it is rather through the
+// slow release of the bass bands, the presence of the mids and treble, and
+// the stereo widening.
 
-// radioStage regroupe les étages propres aux profils radio.
+// radioStage groups the stages specific to the radio profiles.
 type radioStage struct {
-	multi *MultibandSettings // compression multibande (nil = aucune)
-	width float64            // largeur stéréo à intensité 1 (0 = pas d'élargissement)
-	limit *LimiterSettings   // limiteur de crête, dernier étage (nil = aucun)
+	multi *MultibandSettings // multiband compression (nil = none)
+	width float64            // stereo width at intensity 1 (0 = no widening)
+	limit *LimiterSettings   // peak limiter, last stage (nil = none)
 }
 
-// radioCrossovers sépare les bandes sub-basses | médiums | présence | air.
+// radioCrossovers splits the bands sub-bass | mids | presence | air.
 var radioCrossovers = []float64{120, 1200, 6000}
 
-// radioCeilingDB est le plafond des profils radio : 1 dB de marge pour les
-// crêtes inter-échantillons.
+// radioCeilingDB is the ceiling of the radio profiles: 1 dB of margin for
+// inter-sample peaks.
 const radioCeilingDB = -1.0
 
 func band(thresholdDB, ratio, attackMs, releaseMs, makeupDB float64) CompressorSettings {
@@ -82,5 +82,5 @@ var profileRadio = [numProfiles]radioStage{
 	},
 }
 
-// active indique si le profil a au moins un étage propre aux profils radio.
+// active tells whether the profile has at least one stage specific to the radio profiles.
 func (r radioStage) active() bool { return r.multi != nil || r.width != 0 || r.limit != nil }

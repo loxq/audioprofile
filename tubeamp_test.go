@@ -16,7 +16,7 @@ func runAmp(t *testing.T, in []byte, ch int, s TubeAmpSettings) []byte {
 	return out
 }
 
-// gainDB mesure le gain (dB) d'un ampli à une fréquence, sur un signal faible.
+// gainDB measures the gain (dB) of an amp at a frequency, on a weak signal.
 func ampGainDB(t *testing.T, s TubeAmpSettings, freq float64) float64 {
 	t.Helper()
 	in := tone(freq, 300, 44100, 44100)
@@ -27,23 +27,23 @@ func ampGainDB(t *testing.T, s TubeAmpSettings, freq float64) float64 {
 func TestTubeAmpIdentity(t *testing.T) {
 	in := tone(1000, 8000, 44100, 3000)
 	for name, s := range map[string]TubeAmpSettings{
-		"réglages nuls": {},
-		"stages seul":   {Stages: 3},
-		"drive NaN":     {DriveDB: math.NaN()},
-		"biais seul":    {Bias: 0.3}, // sans drive, le biais n'a pas d'effet
+		"zero settings": {},
+		"stages only":   {Stages: 3},
+		"NaN drive":     {DriveDB: math.NaN()},
+		"bias only":     {Bias: 0.3}, // without drive, the bias has no effect
 	} {
 		if !bytes.Equal(in, runAmp(t, in, 1, s)) {
-			t.Errorf("%s : signal intact attendu", name)
+			t.Errorf("%s: intact signal wanted", name)
 		}
 	}
 	out, _ := io.ReadAll(TubeAmp(bytes.NewReader(in), 0, 1, TubeAmpSettings{DriveDB: 12, Cabinet: true}))
 	if !bytes.Equal(in, out) {
-		t.Error("sampleRate <= 0 : signal intact attendu")
+		t.Error("sampleRate <= 0: intact signal wanted")
 	}
 }
 
-// Quel que soit le nombre d'étages, la phase d'origine est rétablie : la sortie
-// reste en phase avec l'entrée.
+// Whatever the number of stages, the original phase is restored: the output
+// stays in phase with the input.
 func TestTubeAmpPreservesPolarity(t *testing.T) {
 	in := tone(200, ampOf(-30), 44100, 44100)
 	for stages := 1; stages <= maxStages; stages++ {
@@ -55,7 +55,7 @@ func TestTubeAmpPreservesPolarity(t *testing.T) {
 			corr += x * y
 		}
 		if corr <= 0 {
-			t.Errorf("%d étage(s) : sortie en opposition de phase", stages)
+			t.Errorf("%d stage(s): output in phase opposition", stages)
 		}
 	}
 }
@@ -66,19 +66,19 @@ func TestTubeAmpStagesChangeTheSound(t *testing.T) {
 	for stages := 1; stages <= 3; stages++ {
 		out := runAmp(t, in, 1, TubeAmpSettings{DriveDB: 12, Stages: stages})
 		h3 := goertzel(out, 600, 44100) / goertzel(out, 200, 44100)
-		t.Logf("%d étage(s) : 3e harmonique %.1f %%", stages, 100*h3)
+		t.Logf("%d stage(s): 3rd harmonic %.1f %%", stages, 100*h3)
 		if h3 < 0.01 {
-			t.Errorf("%d étage(s) : saturation attendue (3e harmonique %.4f)", stages, h3)
+			t.Errorf("%d stage(s): saturation wanted (3rd harmonic %.4f)", stages, h3)
 		}
 		if prev != nil && bytes.Equal(prev, out) {
-			t.Errorf("%d étages : même son qu'avec %d", stages, stages-1)
+			t.Errorf("%d stages: same sound as with %d", stages, stages-1)
 		}
 		prev = out
 	}
 }
 
-// L'asymétrie fait apparaître des harmoniques paires mais pas de composante
-// continue, même après plusieurs étages (le couplage la retire entre eux).
+// The asymmetry makes even harmonics appear but no DC
+// component, even after several stages (the coupling removes it between them).
 func TestTubeAmpEvenHarmonicsNoDC(t *testing.T) {
 	in := tone(200, 20000, 44100, 44100)
 	for stages := 1; stages <= maxStages; stages++ {
@@ -90,33 +90,33 @@ func TestTubeAmpEvenHarmonicsNoDC(t *testing.T) {
 			sum += float64(int16(uint16(out[2*i]) | uint16(out[2*i+1])<<8))
 		}
 		mean := sum / float64(n-n/2)
-		t.Logf("%d étage(s) : 2e harmonique %.1f %%, continue %.0f", stages, 100*even, mean)
+		t.Logf("%d stage(s): 2nd harmonic %.1f %%, DC %.0f", stages, 100*even, mean)
 		if even < 0.01 {
-			t.Errorf("%d étage(s) : harmoniques paires attendues (%.4f)", stages, even)
+			t.Errorf("%d stage(s): even harmonics wanted (%.4f)", stages, even)
 		}
 		if math.Abs(mean) > 0.02*20000 {
-			t.Errorf("%d étage(s) : composante continue %.0f", stages, mean)
+			t.Errorf("%d stage(s): DC component %.0f", stages, mean)
 		}
 	}
 }
 
 func TestTubeAmpToneStack(t *testing.T) {
-	// sans saturation : le correcteur de timbre seul (gain automatique : on compare des écarts)
+	// without saturation: the tone control alone (automatic gain: we compare gaps)
 	s := TubeAmpSettings{BassDB: 6, TrebleDB: -6}
 	g1k := ampGainDB(t, s, 1000)
 	bass := ampGainDB(t, s, 40) - g1k
 	treble := ampGainDB(t, s, 10000) - g1k
-	t.Logf("basses %+.2f dB, aigus %+.2f dB (par rapport à 1 kHz)", bass, treble)
+	t.Logf("bass %+.2f dB, treble %+.2f dB (relative to 1 kHz)", bass, treble)
 	if bass < 4.5 || bass > 6.5 {
-		t.Errorf("basses : %+.2f dB, attendu ≈ +6", bass)
+		t.Errorf("bass: %+.2f dB, want ≈ +6", bass)
 	}
 	if treble > -4.5 || treble < -6.5 {
-		t.Errorf("aigus : %+.2f dB, attendu ≈ -6", treble)
+		t.Errorf("treble: %+.2f dB, want ≈ -6", treble)
 	}
 	mid := TubeAmpSettings{MidDB: 6}
 	m := ampGainDB(t, mid, 650) - ampGainDB(t, mid, 100)
 	if m < 4.5 || m > 6.5 {
-		t.Errorf("médiums : %+.2f dB, attendu ≈ +6", m)
+		t.Errorf("mids: %+.2f dB, want ≈ +6", m)
 	}
 }
 
@@ -127,43 +127,43 @@ func TestTubeAmpCabinet(t *testing.T) {
 	lf := ampGainDB(t, s, 30) - ampGainDB(t, s, 110)
 	pres := ampGainDB(t, s, 2800) - g1k
 	reson := ampGainDB(t, s, 110) - g1k
-	t.Logf("10 kHz %+.1f dB | 30 Hz vs 110 Hz %+.1f dB | présence %+.1f dB | résonance %+.1f dB", hf, lf, pres, reson)
+	t.Logf("10 kHz %+.1f dB | 30 Hz vs 110 Hz %+.1f dB | presence %+.1f dB | resonance %+.1f dB", hf, lf, pres, reson)
 	if hf > -15 {
-		t.Errorf("le baffle doit couper les aigus (10 kHz : %+.1f dB)", hf)
+		t.Errorf("the cabinet must cut the treble (10 kHz: %+.1f dB)", hf)
 	}
 	if lf > -10 {
-		t.Errorf("le baffle doit couper les très graves (%+.1f dB)", lf)
+		t.Errorf("the cabinet must cut the very low bass (%+.1f dB)", lf)
 	}
 	if pres < 1 {
-		t.Errorf("présence attendue autour de 2,8 kHz (%+.1f dB)", pres)
+		t.Errorf("presence wanted around 2.8 kHz (%+.1f dB)", pres)
 	}
 	if reson < 1 {
-		t.Errorf("résonance attendue autour de 110 Hz (%+.1f dB)", reson)
+		t.Errorf("resonance wanted around 110 Hz (%+.1f dB)", reson)
 	}
 }
 
-// Les filtres finaux ne dépassent jamais 0 dB (gain automatique).
+// The final filters never exceed 0 dB (automatic gain).
 func TestTubeAmpPostPeakAtZero(t *testing.T) {
 	for name, s := range map[string]TubeAmpSettings{
-		"basses +12":        {BassDB: 12},
-		"aigus +10":         {TrebleDB: 10},
-		"timbre complet":    {BassDB: 6, MidDB: 4, TrebleDB: 6},
+		"bass +12":          {BassDB: 12},
+		"treble +10":        {TrebleDB: 10},
+		"full tone control": {BassDB: 6, MidDB: 4, TrebleDB: 6},
 		"baffle":            {Cabinet: true},
-		"baffle + basses":   {Cabinet: true, BassDB: 8},
-		"atténuation seule": {BassDB: -6, TrebleDB: -3},
+		"cabinet + bass":    {Cabinet: true, BassDB: 8},
+		"cut only":          {BassDB: -6, TrebleDB: -3},
 	} {
 		post := tubeAmpPost(44100, s)
 		if peak := peakResponseDB(44100, post); peak > 0.01 {
-			t.Errorf("%s : pic à %+.2f dB", name, peak)
+			t.Errorf("%s: peak at %+.2f dB", name, peak)
 		}
 	}
 	if tubeAmpPost(44100, TubeAmpSettings{}) != nil || tubeAmpPost(0, TubeAmpSettings{Cabinet: true}) != nil {
-		t.Error("sans réglage ou fs <= 0 : aucun filtre attendu")
+		t.Error("no setting or fs <= 0: no filter wanted")
 	}
 }
 
 func TestTubeAmpCabinetLowSampleRate(t *testing.T) {
-	// à 8 kHz, le passe-bas à 5 kHz dépasse Nyquist (4 kHz) : il est ignoré, sans échec
+	// at 8 kHz, the 5 kHz low-pass exceeds Nyquist (4 kHz): it is ignored, without failure
 	in := tone(500, 8000, 8000, 8000)
 	out, err := io.ReadAll(TubeAmp(bytes.NewReader(in), 8000, 1, TubeAmpSettings{DriveDB: 6, Cabinet: true}))
 	if err != nil || len(out) != len(in) {
@@ -171,7 +171,7 @@ func TestTubeAmpCabinetLowSampleRate(t *testing.T) {
 	}
 	for _, f := range cabinetFilters(8000) {
 		if math.IsNaN(f.b0) || math.IsNaN(f.a1) {
-			t.Fatal("coefficients invalides")
+			t.Fatal("invalid coefficients")
 		}
 	}
 }
@@ -180,7 +180,7 @@ func TestTubeAmpOutputGain(t *testing.T) {
 	in := tone(1000, 3000, 44100, 20000)
 	out := runAmp(t, in, 1, TubeAmpSettings{OutputDB: -6})
 	if got := 20 * math.Log10(rms(out)/rms(in)); math.Abs(got+6) > 0.05 {
-		t.Errorf("gain de sortie seul : %+.2f dB, attendu -6", got)
+		t.Errorf("output gain alone: %+.2f dB, want -6", got)
 	}
 }
 
@@ -188,12 +188,12 @@ func TestTubeAmpSilenceStaysSilent(t *testing.T) {
 	in := make([]byte, 4*3000)
 	s := TubeAmpSettings{DriveDB: 18, Stages: 3, Bias: 0.4, BassDB: 6, MidDB: -3, TrebleDB: 4, Cabinet: true, OutputDB: 3}
 	if out := runAmp(t, in, 2, s); !bytes.Equal(in, out) {
-		t.Error("le silence doit rester un silence exact")
+		t.Error("silence must stay exact silence")
 	}
 }
 
-// États par canal : un canal silencieux reste silencieux, et une lecture
-// fragmentée donne le même résultat qu'une lecture en un bloc.
+// States per channel: a silent channel stays silent, and a fragmented
+// read gives the same result as a single-block read.
 func TestTubeAmpPerChannelAndChunks(t *testing.T) {
 	l := tone(120, 20000, 44100, 44100)
 	in := make([]byte, 0, 2*len(l))
@@ -204,29 +204,29 @@ func TestTubeAmpPerChannelAndChunks(t *testing.T) {
 	out := runAmp(t, in, 2, s)
 	for i := 0; i+3 < len(out); i += 4 {
 		if out[i+2] != 0 || out[i+3] != 0 {
-			t.Fatalf("diaphonie à la trame %d", i/4)
+			t.Fatalf("crosstalk at frame %d", i/4)
 		}
 	}
 	chunked, _ := io.ReadAll(TubeAmp(io.MultiReader(bytes.NewReader(in[:7]), bytes.NewReader(in[7:])), 44100, 2, s))
 	if !bytes.Equal(out, chunked) {
-		t.Error("la lecture fragmentée doit donner le même résultat")
+		t.Error("the fragmented read must give the same result")
 	}
 }
 
-// Même poussé à fond, l'ampli n'écrête pas un signal à -3 dBFS.
+// Even pushed to the maximum, the amp does not clip a signal at -3 dBFS.
 func TestTubeAmpNoClipping(t *testing.T) {
 	const fs = 44100
 	for name, s := range map[string]TubeAmpSettings{
-		"à fond":         {DriveDB: 24, Stages: 3, Bias: 0.3, BassDB: 12, MidDB: 6, TrebleDB: 12},
-		"baffle":         {DriveDB: 18, Cabinet: true, BassDB: 8},
-		"un étage":       {DriveDB: 24, Stages: 1, Bias: 0.5},
-		"gain de sortie": {DriveDB: 12, OutputDB: 6},
+		"maxed out":   {DriveDB: 24, Stages: 3, Bias: 0.3, BassDB: 12, MidDB: 6, TrebleDB: 12},
+		"baffle":      {DriveDB: 18, Cabinet: true, BassDB: 8},
+		"one stage":   {DriveDB: 24, Stages: 1, Bias: 0.5},
+		"output gain": {DriveDB: 12, OutputDB: 6},
 	} {
 		for _, f := range []float64{40, 100, 400, 1000, 3000, 8000, 15000} {
 			out := runAmp(t, tone(f, ampOf(-3), fs, fs), 1, s)
 			for i := 0; i+1 < len(out); i += 2 {
 				if v := int16(uint16(out[i]) | uint16(out[i+1])<<8); v == 32767 || v == -32768 {
-					t.Fatalf("%s @%.0f Hz : écrêtage à l'échantillon %d", name, f, i/2)
+					t.Fatalf("%s @%.0f Hz: clipping at sample %d", name, f, i/2)
 				}
 			}
 		}

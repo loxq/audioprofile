@@ -5,11 +5,11 @@ import (
 	"time"
 )
 
-// watchInterval est l'intervalle entre deux regards de -watch sur le fichier (une variable pour les tests).
+// watchInterval is the interval between two looks of -watch at the file (a variable for the tests).
 var watchInterval = 250 * time.Millisecond
 
-// fxList reçoit les occurrences de -fx, dans l'ordre. L'analyse se fait après coup, pour ne
-// renvoyer qu'une erreur lisible.
+// fxList receives the occurrences of -fx, in order. Parsing happens afterwards, so as to
+// return a single readable error.
 type fxList []string
 
 func (f *fxList) String() string     { return strings.Join(*f, " ") }

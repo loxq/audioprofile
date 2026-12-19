@@ -1,10 +1,10 @@
-// Package docscheck ne contient que des tests : il vérifie que la documentation (README.md, docs/ et les README des
-// exemples) ne ment pas.
+// Package docscheck contains only tests: it checks that the documentation (README.md, docs/ and the READMEs of the
+// examples) does not lie.
 //
-//   - tous les liens relatifs pointent vers un fichier qui existe, et toutes les ancres vers un titre qui existe ;
-//   - chaque bloc de code Go compile (programme complet ou fragment) ;
-//   - chaque déclaration montrée (signature de fonction, type de réglages) est identique à celle du code ;
-//   - les blocs YAML sont des configurations valides, ainsi que le fichier d'exemple.
+//   - all relative links point to a file that exists, and all anchors to a heading that exists;
+//   - every Go code block compiles (complete program or fragment);
+//   - every shown declaration (function signature, settings type) is identical to the one in the code;
+//   - the YAML blocks are valid configurations, as is the example file.
 //
-// Un bloc qui ne doit pas être vérifié se marque d'une ligne <!-- doccheck:skip --> juste avant son ouverture.
+// A block that must not be checked is marked with a <!-- doccheck:skip --> line just before its opening.
 package docscheck

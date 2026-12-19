@@ -6,38 +6,38 @@ import (
 	"math/cmplx"
 )
 
-// SaturationSettings règle l'étage de saturation douce d'un profil, appliqué après le
-// compresseur. Tous les champs nuls : sans effet.
+// SaturationSettings configures the soft saturation stage of a profile, applied after the
+// compressor. All fields zero: no effect.
 type SaturationSettings struct {
-	DriveDB  float64 // gain poussé dans la saturation (plus c'est haut, plus le grain est marqué)
-	Bias     float64 // asymétrie β, de 0 (harmoniques impaires) à 1 (ajoute des harmoniques paires)
-	OutputDB float64 // gain de sortie final, pour régler le niveau après saturation
-	Stages   int     // étages en cascade (0 ou 1 = un seul) ; le drive est réparti entre eux
+	DriveDB  float64 // gain pushed into the saturation (the higher, the more pronounced the grain)
+	Bias     float64 // asymmetry β, from 0 (odd harmonics) to 1 (adds even harmonics)
+	OutputDB float64 // final output gain, to set the level after saturation
+	Stages   int     // cascaded stages (0 or 1 = a single one); the drive is shared among them
 }
 
-// ProfileSettings décrit un profil complet, à intensité 1 : c'est ce que ApplyProfile lit dans ses
-// tables. Les étages sont appliqués dans l'ordre
+// ProfileSettings describes a complete profile, at intensity 1: it is what ApplyProfile reads in its
+// tables. The stages are applied in order
 //
-//	égalisation → compresseur → multibande → saturation → élargissement stéréo → limiteur
+//	equalization → compressor → multiband → saturation → stereo widening → limiter
 //
-// et un étage nul (nil, 0 ou vide) est absent. Obtenez le point de départ avec Profile.Settings, modifiez-le,
-// puis passez-le à ApplyProfileSettings.
+// and a zero stage (nil, 0 or empty) is absent. Get the starting point with Profile.Settings, modify it,
+// then pass it to ApplyProfileSettings.
 type ProfileSettings struct {
-	Bands       []Band              // égalisation (le gain automatique n'en fait pas partie : il est calculé à l'application)
-	Compression *CompressorSettings // compresseur après l'égalisation (nil : aucun)
+	Bands       []Band              // equalization (the automatic gain is not part of it: it is computed on application)
+	Compression *CompressorSettings // compressor after the equalization (nil: none)
 	Saturation  SaturationSettings
-	Multiband   *MultibandSettings // compression multibande (nil : aucune)
-	Width       float64            // largeur stéréo à intensité 1 (0 : pas d'élargissement)
-	Limiter     *LimiterSettings   // limiteur de crête, dernier étage (nil : aucun)
+	Multiband   *MultibandSettings // multiband compression (nil: none)
+	Width       float64            // stereo width at intensity 1 (0: no widening)
+	Limiter     *LimiterSettings   // peak limiter, last stage (nil: none)
 
-	// LevelOffsetLU est de combien ce profil monte (ou baisse, si négatif) la sonie d'une source à ReferenceLUFS, à
-	// intensité 1. Seul ApplyProfileAtLevel s'en sert, pour rendre le flux au niveau de la source.
+	// LevelOffsetLU is by how much this profile raises (or lowers, if negative) the loudness of a source at ReferenceLUFS, at
+	// intensity 1. Only ApplyProfileAtLevel uses it, to return the stream at the level of the source.
 	LevelOffsetLU float64
 }
 
-// Settings renvoie une copie des réglages du profil à intensité 1 (réglages vides pour Flat ou un profil
-// inconnu). Contrairement à Bands, tous les étages y sont : compresseur, saturation, multibande, largeur
-// et limiteur. Le résultat peut être modifié librement.
+// Settings returns a copy of the profile settings at intensity 1 (empty settings for Flat or an unknown
+// profile). Unlike Bands, all stages are in it: compressor, saturation, multiband, width
+// and limiter. The result can be modified freely.
 func (p Profile) Settings() ProfileSettings {
 	if p < 0 || p >= numProfiles {
 		return ProfileSettings{}
@@ -66,16 +66,16 @@ func cloneMultiband(m MultibandSettings) MultibandSettings {
 	return MultibandSettings{Crossovers: append([]float64(nil), m.Crossovers...), Bands: append([]CompressorSettings(nil), m.Bands...)}
 }
 
-// active indique si les réglages modifient le son.
+// active tells whether the settings modify the sound.
 func (s ProfileSettings) active() bool {
 	return len(s.Bands) > 0 || s.Compression != nil || s.Saturation != SaturationSettings{} ||
 		s.Multiband != nil || s.Width != 0 || s.Limiter != nil
 }
 
-// ApplyProfileSettings est ApplyProfile avec des réglages libres : ApplyProfile(src, …, p, i) équivaut à
-// ApplyProfileSettings(src, …, p.Settings(), i). L'intensité et le gain automatique se comportent de la même façon
-// (le gain automatique est recalculé pour les bandes données, sauf si un limiteur est présent). Le flux est renvoyé
-// tel quel si les réglages sont vides, si l'intensité est <= 0 ou NaN, ou si sampleRate <= 0.
+// ApplyProfileSettings is ApplyProfile with free settings: ApplyProfile(src, …, p, i) is equivalent to
+// ApplyProfileSettings(src, …, p.Settings(), i). The intensity and the automatic gain behave the same way
+// (the automatic gain is recomputed for the given bands, unless a limiter is present). The stream is returned
+// as is if the settings are empty, if the intensity is <= 0 or NaN, or if sampleRate <= 0.
 func ApplyProfileSettings(src io.Reader, sampleRate, channels int, s ProfileSettings, intensity float64) io.Reader {
 	if sampleRate <= 0 || !s.active() || intensity <= 0 || math.IsNaN(intensity) {
 		return Equalizer(src, sampleRate, channels, nil)
@@ -83,7 +83,7 @@ func ApplyProfileSettings(src io.Reader, sampleRate, channels int, s ProfileSett
 	return newChainReader(src, sampleRate, channels, s.chain(float64(sampleRate), math.Min(MaxIntensity, intensity)))
 }
 
-// chain construit la chaîne des réglages à une intensité déjà ramenée dans ]0, MaxIntensity].
+// chain builds the chain of the settings at an intensity already clamped to ]0, MaxIntensity].
 func (s ProfileSettings) chain(fs, intensity float64) chain {
 	bands := s.eqBands(fs, intensity)
 	var comp *CompressorSettings
@@ -91,11 +91,11 @@ func (s ProfileSettings) chain(fs, intensity float64) chain {
 		sc := scaleCompression(*s.Compression, intensity)
 		comp = &sc
 	}
-	// L'asymétrie ne croît pas au-delà de l'intensité 1 : à fort drive, elle repousserait
-	// le point de fonctionnement dans la zone saturée et les signaux faibles s'effondreraient.
+	// The asymmetry does not grow beyond intensity 1: at high drive, it would push
+	// the operating point into the saturated zone and weak signals would collapse.
 	sat := s.Saturation
 	out := sat.OutputDB * intensity
-	if sat.OutputDB > 0 { // un gain positif ne croît pas au-delà de l'intensité 1 : il dépasserait la marge
+	if sat.OutputDB > 0 { // a positive gain does not grow beyond intensity 1: it would exceed the margin
 		out = sat.OutputDB * math.Min(intensity, 1)
 	}
 	c := chain{
@@ -117,9 +117,9 @@ func (s ProfileSettings) chain(fs, intensity float64) chain {
 	return c
 }
 
-// eqBands renvoie les bandes d'égalisation telles qu'ApplyProfileSettings les applique : gains multipliés par l'intensité
-// (déjà ramenée dans [0, MaxIntensity]), puis, pour un profil sans limiteur, un gain global négatif qui ramène à 0 dB la
-// fréquence la plus renforcée. Les profils avec limiteur n'en ont pas besoin : le limiteur garantit déjà leur plafond.
+// eqBands returns the equalization bands as ApplyProfileSettings applies them: gains multiplied by the intensity
+// (already clamped to [0, MaxIntensity]), then, for a profile without a limiter, a negative global gain that brings the
+// most boosted frequency back to 0 dB. Profiles with a limiter do not need it: the limiter already guarantees their ceiling.
 func (s ProfileSettings) eqBands(fs, intensity float64) []Band {
 	bands := append([]Band(nil), s.Bands...)
 	for i := range bands {
@@ -131,10 +131,10 @@ func (s ProfileSettings) eqBands(fs, intensity float64) []Band {
 	return bands
 }
 
-// EQResponse renvoie le gain (dB) de l'égaliseur du profil à chacune des fréquences freqsHz, pour un flux de sampleRate Hz,
-// à l'intensité donnée : celui d'ApplyProfileSettings, gain automatique compris. Seule l'égalisation y figure : ni compresseur,
-// ni saturation, ni multibande, qui dépendent du signal. C'est la courbe à tracer sur un analyseur de spectre. Une
-// intensité <= 0 ou NaN, des réglages sans égalisation ou une fréquence d'échantillonnage <= 0 donnent des zéros.
+// EQResponse returns the gain (dB) of the profile's equalizer at each of the frequencies freqsHz, for a stream of sampleRate Hz,
+// at the given intensity: that of ApplyProfileSettings, automatic gain included. Only the equalization is in it: no compressor,
+// saturation or multiband, which depend on the signal. It is the curve to draw over a spectrum analyzer. An
+// intensity <= 0 or NaN, settings without equalization or a sample rate <= 0 give zeros.
 func (s ProfileSettings) EQResponse(sampleRate int, intensity float64, freqsHz []float64) []float64 {
 	if sampleRate <= 0 || intensity <= 0 || math.IsNaN(intensity) {
 		return make([]float64, len(freqsHz))
@@ -142,9 +142,9 @@ func (s ProfileSettings) EQResponse(sampleRate int, intensity float64, freqsHz [
 	return BandsResponse(sampleRate, s.eqBands(float64(sampleRate), math.Min(MaxIntensity, intensity)), freqsHz)
 }
 
-// BandsResponse renvoie le gain (dB) de la suite de bandes d'égalisation à chacune des fréquences freqsHz (Hz), pour un
-// flux de sampleRate Hz : la réponse en fréquence de ce qu'appliquerait Equalizer(src, sampleRate, channels, bands).
-// Une fréquence <= 0 ou au-delà de Nyquist donne 0.
+// BandsResponse returns the gain (dB) of the series of equalization bands at each of the frequencies freqsHz (Hz), for a
+// stream of sampleRate Hz: the frequency response of what Equalizer(src, sampleRate, channels, bands) would apply.
+// A frequency <= 0 or beyond Nyquist gives 0.
 func BandsResponse(sampleRate int, bands []Band, freqsHz []float64) []float64 {
 	out := make([]float64, len(freqsHz))
 	if sampleRate <= 0 {

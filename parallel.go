@@ -5,32 +5,32 @@ import (
 	"math"
 )
 
-// ParallelCompressionSettings règle la compression parallèle.
+// ParallelCompressionSettings configures parallel compression.
 type ParallelCompressionSettings struct {
-	Compressor CompressorSettings // le compresseur, en général très marqué (seuil bas, rapport élevé, compensation forte)
-	Mix        float64            // part du signal comprimé, de 0 (son sec, sans effet) à 1 (entièrement comprimé)
+	Compressor CompressorSettings // the compressor, usually heavily set (low threshold, high ratio, strong makeup)
+	Mix        float64            // share of the compressed signal, from 0 (dry sound, no effect) to 1 (fully compressed)
 }
 
-// ParallelCompressor renvoie un flux PCM (s16le, entrelacé) où un signal très comprimé est mélangé au
-// signal d'origine (compression « parallèle » ou « New York »).
+// ParallelCompressor returns a PCM stream (s16le, interleaved) in which a heavily compressed signal is mixed with the
+// original signal ("parallel" or "New York" compression).
 //
-// Un compresseur ordinaire écrase les crêtes pour rapprocher les passages forts des faibles. Ici, le
-// signal passe aussi par un compresseur très marqué, dont la compensation relève fortement les passages
-// faibles, puis les deux sont mélangés : sortie = (1 − Mix) × sec + Mix × comprimé. Les passages faibles,
-// remontés par le comprimé, gagnent en densité et en détail ; les passages forts, que le compresseur a
-// aplatis, restent dominés par le sec et gardent leurs transitoires. Le sec et le comprimé étant presque
-// identiques en forme (c'est le même signal, à un gain près), le mélange est linéaire.
+// An ordinary compressor squashes the peaks to bring loud passages closer to quiet ones. Here, the
+// signal also goes through a heavily set compressor, whose makeup strongly lifts the quiet
+// passages, then the two are mixed: output = (1 − Mix) × dry + Mix × compressed. The quiet passages,
+// raised by the compressed signal, gain density and detail; the loud passages, which the compressor has
+// flattened, stay dominated by the dry signal and keep their transients. Since the dry and compressed signals are almost
+// identical in shape (it is the same signal, up to a gain), the mix is linear.
 //
-// Le compresseur est celui de Compressor (détection liée sur le canal le plus fort, même gain pour tous
-// les canaux). Si Mix est nul, si le compresseur est sans effet (rapport <= 1 et compensation nulle), ou si
-// sampleRate <= 0, le flux est renvoyé tel quel. Mix est ramené dans [0, 1] (NaN compte pour 0).
-// Un plafond doux (genou à 0,8) arrondit les pics qui dépasseraient la pleine échelle, car la compensation
-// relève le niveau.
+// The compressor is that of Compressor (detection linked on the loudest channel, same gain for all
+// channels). If Mix is zero, if the compressor has no effect (ratio <= 1 and zero makeup), or if
+// sampleRate <= 0, the stream is returned as is. Mix is clamped to [0, 1] (NaN counts as 0).
+// A soft ceiling (knee at 0.8) rounds the peaks that would exceed full scale, because the makeup
+// raises the level.
 func ParallelCompressor(src io.Reader, sampleRate, channels int, s ParallelCompressionSettings) io.Reader {
 	return newChainReader(src, sampleRate, channels, chain{effects: []effectSpec{s}})
 }
 
-// stage construit l'étage de compression parallèle (nil s'il est sans effet).
+// stage builds the parallel compression stage (nil if it has no effect).
 func (s ParallelCompressionSettings) stage(fs float64, channels int) frameStage {
 	mix := s.Mix
 	if math.IsNaN(mix) {

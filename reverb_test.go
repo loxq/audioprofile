@@ -8,14 +8,14 @@ import (
 	"testing/iotest"
 )
 
-// wetIR renvoie la réponse impulsionnelle (flottante, sans quantification) de la partie mouillée
-// d'un canal : Mix = 1, une impulsion de 1 à la première trame.
+// wetIR returns the impulse response (floating point, without quantization) of the wet part
+// of a channel: Mix = 1, an impulse of 1 at the first frame.
 func wetIR(t *testing.T, s ReverbSettings, fs float64, seconds float64) []float64 {
 	t.Helper()
 	s.Mix = 1
 	st := s.stage(fs, 1)
 	if st == nil {
-		t.Fatal("étage absent")
+		t.Fatal("stage missing")
 	}
 	n := int(seconds * fs)
 	ir := make([]float64, n)
@@ -31,8 +31,8 @@ func wetIR(t *testing.T, s ReverbSettings, fs float64, seconds float64) []float6
 	return ir
 }
 
-// rt60 estime la durée de réverbération par l'intégrale de Schroeder : temps mis par la courbe
-// d'extinction pour passer de −5 à −25 dB, triplé.
+// rt60 estimates the reverberation time by the Schroeder integral: the time the decay
+// curve takes to go from −5 to −25 dB, tripled.
 func rt60(ir []float64, fs float64) float64 {
 	edc := make([]float64, len(ir))
 	var sum float64
@@ -58,22 +58,22 @@ func TestReverbNoEffectIsBitExact(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -12, 200, 80), pluck(fs, -14, 300, 60))
 	for name, s := range map[string]ReverbSettings{
-		"mix nul": {RoomSize: 0.8, Damping: 0.3, Width: 1, Mix: 0},
-		"mix NaN": {RoomSize: 0.8, Mix: math.NaN()},
-		"mix < 0": {RoomSize: 0.8, Mix: -1},
-		"zéro":    {},
+		"zero mix": {RoomSize: 0.8, Damping: 0.3, Width: 1, Mix: 0},
+		"NaN mix":  {RoomSize: 0.8, Mix: math.NaN()},
+		"mix < 0":  {RoomSize: 0.8, Mix: -1},
+		"zero":     {},
 	} {
 		out, _ := io.ReadAll(Reverb(bytes.NewReader(in), fs, 2, s))
 		if !bytes.Equal(in, out) {
-			t.Errorf("%s : le signal doit rester intact", name)
+			t.Errorf("%s: the signal must stay intact", name)
 		}
 	}
 	if out, _ := io.ReadAll(Reverb(bytes.NewReader(in), 0, 2, ReverbSettings{Mix: 0.5})); !bytes.Equal(in, out) {
-		t.Error("sampleRate 0 : le signal doit rester intact")
+		t.Error("sampleRate 0: the signal must stay intact")
 	}
 }
 
-// La durée de la queue croît avec la taille de la pièce (sans dépendre des longueurs exactes des filtres).
+// The tail duration grows with the room size (without depending on the exact filter lengths).
 func TestReverbDecayGrowsWithRoomSize(t *testing.T) {
 	const fs = 44100.0
 	var prev float64
@@ -82,20 +82,20 @@ func TestReverbDecayGrowsWithRoomSize(t *testing.T) {
 		d := rt60(wetIR(t, ReverbSettings{RoomSize: room, Damping: 0.3}, fs, 20), fs)
 		times = append(times, d)
 		if d <= prev {
-			t.Errorf("taille %.2f : RT60 %.2f s, doit dépasser celui de la taille précédente (%.2f s)", room, d, prev)
+			t.Errorf("size %.2f: RT60 %.2f s, must exceed that of the previous size (%.2f s)", room, d, prev)
 		}
 		prev = d
 	}
-	t.Logf("RT60 estimé pour des pièces de taille 0,1 / 0,4 / 0,7 / 0,95 : %.2f / %.2f / %.2f / %.2f s", times[0], times[1], times[2], times[3])
+	t.Logf("estimated RT60 for rooms of size 0.1 / 0.4 / 0.7 / 0.95: %.2f / %.2f / %.2f / %.2f s", times[0], times[1], times[2], times[3])
 	if times[3] < 4*times[0] {
-		t.Errorf("la plus grande pièce (%.2f s) doit durer au moins 4 fois la plus petite (%.2f s)", times[3], times[0])
+		t.Errorf("the largest room (%.2f s) must last at least 4 times the smallest (%.2f s)", times[3], times[0])
 	}
 }
 
-// L'amortissement raccourcit la queue des aigus bien plus que celle des graves.
+// Damping shortens the tail of the treble much more than that of the bass.
 func TestReverbDampingShortensHighFrequencies(t *testing.T) {
 	const fs = 44100.0
-	energyRatio := func(damp float64) float64 { // aigus / graves dans la queue (de 0,6 s à 1,6 s)
+	energyRatio := func(damp float64) float64 { // treble / bass in the tail (from 0.6 s to 1.6 s)
 		ir := wetIR(t, ReverbSettings{RoomSize: 0.8, Damping: damp}, fs, 2)
 		pcm := make([]byte, 0, 2*len(ir))
 		for _, v := range ir {
@@ -115,14 +115,14 @@ func TestReverbDampingShortensHighFrequencies(t *testing.T) {
 		return 10 * math.Log10(e(hi)/e(lo))
 	}
 	clear, felt := energyRatio(0), energyRatio(1)
-	t.Logf("aigus / graves dans la queue : %.1f dB (amortissement 0), %.1f dB (amortissement 1)", clear, felt)
+	t.Logf("treble / bass in the tail: %.1f dB (damping 0), %.1f dB (damping 1)", clear, felt)
 	if felt > clear-6 {
-		t.Errorf("amortissement 1 : %.1f dB contre %.1f dB sans, attendu au moins 6 dB de moins d'aigus", felt, clear)
+		t.Errorf("damping 1: %.1f dB versus %.1f dB without, want at least 6 dB less treble", felt, clear)
 	}
 }
 
-// Le niveau de la partie réverbérée est calibré : un bruit blanc garde sa puissance quelles que
-// soient la taille de la pièce, l'amortissement et la largeur.
+// The level of the reverberated part is calibrated: white noise keeps its power whatever
+// the room size, the damping and the width.
 func TestReverbWetLevelIsIndependentOfSettings(t *testing.T) {
 	const fs = 44100
 	n := 12 * fs
@@ -130,7 +130,7 @@ func TestReverbWetLevelIsIndependentOfSettings(t *testing.T) {
 	seed := uint32(99)
 	for i := range noise {
 		seed = seed*1664525 + 1013904223
-		noise[i] = math.Round(float64(int16(seed>>16)) * 0.15) // bruit blanc, RMS ≈ 2800
+		noise[i] = math.Round(float64(int16(seed>>16)) * 0.15) // white noise, RMS ≈ 2800
 	}
 	in := interleave(noise)
 	rmsIn := rmsRange(noise, 3*fs, n)
@@ -142,12 +142,12 @@ func TestReverbWetLevelIsIndependentOfSettings(t *testing.T) {
 		out, _ := io.ReadAll(Reverb(bytes.NewReader(in), fs, 1, s))
 		got := 20 * math.Log10(rmsRange(floats(out), 3*fs, n)/rmsIn)
 		if math.Abs(got) > 1.5 {
-			t.Errorf("%+v : puissance du mouillé %+.2f dB par rapport à l'entrée, attendu ±1,5 dB", s, got)
+			t.Errorf("%+v: wet power %+.2f dB relative to the input, want ±1.5 dB", s, got)
 		}
 	}
 }
 
-// Retard préalable : rien n'est audible avant, et la première réponse arrive peu après.
+// Pre-delay: nothing is audible before it, and the first response arrives shortly after.
 func TestReverbPreDelay(t *testing.T) {
 	const fs = 44100.0
 	for _, ms := range []float64{0, 20, 80} {
@@ -161,12 +161,12 @@ func TestReverbPreDelay(t *testing.T) {
 		}
 		pre := int(math.Round(ms / 1000 * fs))
 		if first < pre || first > pre+3000 {
-			t.Errorf("retard de %g ms : première réponse à la trame %d, attendu entre %d et %d", ms, first, pre, pre+3000)
+			t.Errorf("delay of %g ms: first response at frame %d, want between %d and %d", ms, first, pre, pre+3000)
 		}
 	}
 }
 
-// Largeur 0 : les deux canaux de la partie réverbérée sont identiques ; largeur 1 : ils diffèrent.
+// Width 0: the two channels of the reverberated part are identical; width 1: they differ.
 func TestReverbWidth(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -12, 220, 100), pluck(fs, -16, 340, 70))
@@ -191,23 +191,23 @@ func TestReverbWidth(t *testing.T) {
 			}
 		}
 		if same != tc.identical {
-			t.Errorf("largeur %g : canaux identiques=%v (écart max %d), attendu %v", tc.width, same, worst, tc.identical)
+			t.Errorf("width %g: channels identical=%v (max gap %d), want %v", tc.width, same, worst, tc.identical)
 		}
 	}
 }
 
-// Silence en entrée : silence en sortie, exactement. Et après un signal, la queue s'éteint
-// jusqu'à zéro exact, sans rester coincée dans des valeurs minuscules (nombres dénormalisés).
+// Silent input: silent output, exactly. And after a signal, the tail dies out
+// to exact zero, without staying stuck in tiny values (denormal numbers).
 func TestReverbSilenceAndTailReachesZero(t *testing.T) {
 	const fs = 44100
 	silence := make([]byte, 4*fs*2)
 	for _, mix := range []float64{0.3, 1} {
 		out, _ := io.ReadAll(Reverb(bytes.NewReader(silence), fs, 2, ReverbSettings{RoomSize: 0.7, Mix: mix}))
 		if !bytes.Equal(out, silence) {
-			t.Errorf("mix %g : le silence doit rester silence", mix)
+			t.Errorf("mix %g: silence must stay silence", mix)
 		}
 	}
-	// un coup, puis 8 s de silence : une petite pièce s'éteint
+	// one hit, then 8 s of silence: a small room dies out
 	burst := pluck(fs, -6, 200, 60)
 	n := 10 * fs
 	pad := make([]float64, n)
@@ -217,10 +217,10 @@ func TestReverbSilenceAndTailReachesZero(t *testing.T) {
 	tail := samples(out)[8*fs:]
 	for i, v := range tail {
 		if v != 0 {
-			t.Fatalf("la queue doit être éteinte 8 s après le signal : échantillon %d = %d", i, v)
+			t.Fatalf("the tail must be dead 8 s after the signal: sample %d = %d", i, v)
 		}
 	}
-	// en interne : après un long silence, aucun état n'est resté dans la zone des valeurs minuscules
+	// internally: after a long silence, no state is left in the zone of tiny values
 	st := ReverbSettings{RoomSize: 0.3, Mix: 0.5}.stage(fs, 1).(*reverb)
 	st.apply([]float64{20000})
 	for i := 0; i < 20*fs; i++ {
@@ -230,26 +230,26 @@ func TestReverbSilenceAndTailReachesZero(t *testing.T) {
 		for _, c := range b.combs {
 			for _, v := range c.buf {
 				if v != 0 && math.Abs(v) < reverbFlush {
-					t.Fatalf("valeur minuscule non nulle (%g) : risque de nombres dénormalisés", v)
+					t.Fatalf("tiny nonzero value (%g): risk of denormal numbers", v)
 				}
 			}
 		}
 	}
 }
 
-// 44,1 et 48 kHz donnent des durées de queue voisines (les longueurs sont mises à l'échelle).
+// 44.1 and 48 kHz give similar tail durations (the lengths are scaled).
 func TestReverbDecayIsSampleRateIndependent(t *testing.T) {
 	s := ReverbSettings{RoomSize: 0.6, Damping: 0.3}
 	a := rt60(wetIR(t, s, 44100, 12), 44100)
 	b := rt60(wetIR(t, s, 48000, 12), 48000)
 	c := rt60(wetIR(t, s, 96000, 12), 96000)
-	t.Logf("RT60 : %.2f s à 44,1 kHz, %.2f s à 48 kHz, %.2f s à 96 kHz", a, b, c)
+	t.Logf("RT60: %.2f s at 44.1 kHz, %.2f s at 48 kHz, %.2f s at 96 kHz", a, b, c)
 	if math.Abs(b/a-1) > 0.15 || math.Abs(c/a-1) > 0.15 {
-		t.Errorf("durées %.2f / %.2f / %.2f s : écart > 15 %%", a, b, c)
+		t.Errorf("durations %.2f / %.2f / %.2f s: gap > 15%%", a, b, c)
 	}
 }
 
-// Mix : mélange à puissance constante entre le sec et le mouillé (cos et sin).
+// Mix: constant-power blend between the dry and the wet (cos and sin).
 func TestReverbMixIsEqualPower(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -20, 200, 100))
@@ -264,14 +264,14 @@ func TestReverbMixIsEqualPower(t *testing.T) {
 			want := math.Cos(mix*math.Pi/2)*d[i] + math.Sin(mix*math.Pi/2)*w[i]
 			worst = math.Max(worst, math.Abs(h[i]-want))
 		}
-		if worst > 2 { // arrondis de l'entrée entière et de chaque sortie
-			t.Errorf("mix %g : écart maximal %.1f LSB avec cos·sec + sin·mouillé", mix, worst)
+		if worst > 2 { // rounding of the integer input and of each output
+			t.Errorf("mix %g: maximum gap %.1f LSB from cos·dry + sin·wet", mix, worst)
 		}
 	}
 }
 
-// Sur un bruit blanc, le volume ne change presque pas quand on monte le mélange : c'est l'intérêt de
-// la loi de puissance constante (un fondu linéaire ferait baisser de 3 dB à Mix = 0,5).
+// On white noise, the volume barely changes when the mix is raised: that is the point of
+// the constant-power law (a linear fade would lower it by 3 dB at Mix = 0.5).
 func TestReverbKeepsLoudnessAcrossMix(t *testing.T) {
 	const fs = 44100
 	n := 12 * fs
@@ -286,21 +286,21 @@ func TestReverbKeepsLoudnessAcrossMix(t *testing.T) {
 	for _, mix := range []float64{0.2, 0.5, 0.8} {
 		out, _ := io.ReadAll(Reverb(bytes.NewReader(in), fs, 1, ReverbSettings{RoomSize: 0.6, Damping: 0.3, Mix: mix}))
 		if g := 20 * math.Log10(rmsRange(floats(out), 3*fs, n)/ref); math.Abs(g) > 1.2 {
-			t.Errorf("mix %g : volume %+.2f dB, attendu ±1,2", mix, g)
+			t.Errorf("mix %g: volume %+.2f dB, want ±1.2", mix, g)
 		}
 	}
 }
 
 func withMix(s ReverbSettings, m float64) ReverbSettings { s.Mix = m; return s }
 
-// Plafond doux : un signal fort avec beaucoup de réverbération ne fait jamais écrêter.
+// Soft ceiling: a loud signal with a lot of reverb never clips.
 func TestReverbNoHardClip(t *testing.T) {
 	const fs = 44100
 	in := interleave(pluck(fs, -0.3, 150, 300), pluck(fs, -0.3, 250, 300))
 	out, _ := io.ReadAll(Reverb(bytes.NewReader(in), fs, 2, ReverbSettings{RoomSize: 0.9, Width: 1, Mix: 0.6}))
 	for _, v := range samples(out) {
 		if v >= 32767 || v <= -32768 {
-			t.Fatalf("échantillon écrêté (%d)", v)
+			t.Fatalf("clipped sample (%d)", v)
 		}
 	}
 }
@@ -311,11 +311,11 @@ func TestReverbClampsSettings(t *testing.T) {
 	a, _ := io.ReadAll(Reverb(bytes.NewReader(in), fs, 1, ReverbSettings{RoomSize: 7, Damping: -3, Width: 9, PreDelayMs: 9999, Mix: 4}))
 	b, _ := io.ReadAll(Reverb(bytes.NewReader(in), fs, 1, ReverbSettings{RoomSize: 1, Damping: 0, Width: 1, PreDelayMs: 200, Mix: 1}))
 	if !bytes.Equal(a, b) {
-		t.Error("les valeurs hors bornes doivent être ramenées dedans")
+		t.Error("out-of-bounds values must be clamped")
 	}
 }
 
-// Longueur conservée (la queue est coupée), lecture fragmentée identique, mono, stéréo et 3 canaux.
+// Length preserved (the tail is cut), fragmented read identical, mono, stereo and 3 channels.
 func TestReverbStreamingAndChannels(t *testing.T) {
 	const fs = 44100
 	s := ReverbSettings{RoomSize: 0.6, Damping: 0.4, Width: 0.8, PreDelayMs: 15, Mix: 0.35}
@@ -327,14 +327,14 @@ func TestReverbStreamingAndChannels(t *testing.T) {
 		in := interleave(chans...)
 		want, err := io.ReadAll(Reverb(bytes.NewReader(in), fs, ch, s))
 		if err != nil || len(want) != len(in) {
-			t.Fatalf("%d canaux : err=%v longueur %d/%d", ch, err, len(want), len(in))
+			t.Fatalf("%d channels: err=%v length %d/%d", ch, err, len(want), len(in))
 		}
 		if bytes.Equal(want, in) {
-			t.Errorf("%d canaux : le traitement doit modifier le signal", ch)
+			t.Errorf("%d channels: the processing must modify the signal", ch)
 		}
 		got, _ := io.ReadAll(iotest.OneByteReader(Reverb(bytes.NewReader(in), fs, ch, s)))
 		if !bytes.Equal(got, want) {
-			t.Errorf("%d canaux : la lecture fragmentée doit donner le même résultat", ch)
+			t.Errorf("%d channels: the fragmented read must give the same result", ch)
 		}
 	}
 }

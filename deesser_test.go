@@ -17,7 +17,7 @@ func deEss(t *testing.T, in []byte, ch int, s DeEsserSettings) []byte {
 	return out
 }
 
-// mixTones : somme de sinus (freq, niveau dBFS), mono, avec un début et une fin en trames.
+// mixTones: sum of sines (freq, dBFS level), mono, with a start and an end in frames.
 func burstTones(fs, n int, tones ...[3]float64) []float64 { // {freq, dBFS, ...}
 	out := make([]float64, n)
 	for _, tn := range tones {
@@ -39,25 +39,25 @@ func TestDeEsserNoEffectIsBitExact(t *testing.T) {
 	const fs = 44100
 	in := interleave(burstTones(fs, fs, [3]float64{7000, -12, 0}))
 	for name, s := range map[string]DeEsserSettings{
-		"rapport 1":          {ThresholdDB: -30, Ratio: 1},
-		"rapport < 1":        {ThresholdDB: -30, Ratio: 0.5},
-		"rapport nul":        {ThresholdDB: -30},
-		"rapport NaN":        {ThresholdDB: -30, Ratio: math.NaN()},
-		"seuil NaN":          {ThresholdDB: math.NaN(), Ratio: 4},
-		"séparation Nyquist": {FreqHz: 22050, ThresholdDB: -30, Ratio: 4},
-		"séparation NaN":     {FreqHz: math.NaN(), ThresholdDB: -30, Ratio: 4},
+		"rapport 1":     {ThresholdDB: -30, Ratio: 1},
+		"rapport < 1":   {ThresholdDB: -30, Ratio: 0.5},
+		"zero ratio":    {ThresholdDB: -30},
+		"NaN ratio":     {ThresholdDB: -30, Ratio: math.NaN()},
+		"NaN threshold": {ThresholdDB: math.NaN(), Ratio: 4},
+		"Nyquist split": {FreqHz: 22050, ThresholdDB: -30, Ratio: 4},
+		"NaN split":     {FreqHz: math.NaN(), ThresholdDB: -30, Ratio: 4},
 	} {
 		if out := deEss(t, in, 1, s); !bytes.Equal(in, out) {
-			t.Errorf("%s : le signal doit rester intact", name)
+			t.Errorf("%s: the signal must stay intact", name)
 		}
 	}
 	if out, _ := io.ReadAll(DeEsser(bytes.NewReader(in), 0, 1, DeEsserSettings{ThresholdDB: -30, Ratio: 4})); !bytes.Equal(in, out) {
-		t.Error("sampleRate 0 : le signal doit rester intact")
+		t.Error("sampleRate 0: the signal must stay intact")
 	}
 }
 
-// Une sifflante (7 kHz, forte) est réduite ; une note grave qui joue en dessous n'est pas touchée,
-// ni avant, ni pendant, ni après la sifflante.
+// A sibilant (7 kHz, loud) is reduced; a low note playing underneath is not touched,
+// neither before, during nor after the sibilant.
 func TestDeEsserReducesSibilanceOnly(t *testing.T) {
 	const fs = 44100
 	n := 3 * fs
@@ -66,7 +66,7 @@ func TestDeEsserReducesSibilanceOnly(t *testing.T) {
 	mix := make([]float64, n)
 	for i := range mix {
 		mix[i] = bass[i]
-		if i >= fs && i < fs+fs/2 { // sifflante de 0,5 s au milieu
+		if i >= fs && i < fs+fs/2 { // 0.5 s sibilant in the middle
 			mix[i] += sib[i]
 		}
 	}
@@ -76,52 +76,52 @@ func TestDeEsserReducesSibilanceOnly(t *testing.T) {
 	during := [2]int{fs + fs/10, fs + fs/2 - fs/20}
 	redu := levelAt(win(out, during[0], during[1]), 7000, fs) - levelAt(win(in, during[0], during[1]), 7000, fs)
 	if redu > -6 {
-		t.Errorf("sifflante : %+.1f dB, attendu une réduction de plus de 6 dB", redu)
+		t.Errorf("sibilant: %+.1f dB, want a reduction of more than 6 dB", redu)
 	}
-	for name, w := range map[string][2]int{"avant": {fs / 5, fs - fs/5}, "pendant": during, "après": {fs + fs, 3*fs - fs/10}} {
+	for name, w := range map[string][2]int{"before": {fs / 5, fs - fs/5}, "during": during, "after": {fs + fs, 3*fs - fs/10}} {
 		g := levelAt(win(out, w[0], w[1]), 500, fs) - levelAt(win(in, w[0], w[1]), 500, fs)
 		if math.Abs(g) > 0.3 {
-			t.Errorf("note de 500 Hz %s la sifflante : %+.2f dB, attendu inchangée (±0,3)", name, g)
+			t.Errorf("500 Hz note %s the sibilant: %+.2f dB, want unchanged (±0.3)", name, g)
 		}
 	}
-	// le gain revient après la sifflante : 7 kHz sous le seuil (−45 dBFS) traversé à ±0,3 dB
+	// the gain comes back after the sibilant: 7 kHz under the threshold (−45 dBFS) passes through within ±0.3 dB
 	quiet := interleave(burstTones(fs, fs, [3]float64{7000, -45, 0}))
 	qo := deEss(t, quiet, 1, DeEsserSettings{ThresholdDB: -30, Ratio: 8})
 	if g := levelAt(win(qo, fs/4, fs), 7000, fs) - levelAt(win(quiet, fs/4, fs), 7000, fs); math.Abs(g) > 0.3 {
-		t.Errorf("7 kHz sous le seuil : %+.2f dB, attendu inchangé (±0,3)", g)
+		t.Errorf("7 kHz under the threshold: %+.2f dB, want unchanged (±0.3)", g)
 	}
-	t.Logf("sifflante : %+.1f dB", redu)
+	t.Logf("sibilant: %+.1f dB", redu)
 }
 
-// Le seuil et le rapport règlent la réduction ; la fréquence de séparation décide de ce qui est surveillé.
+// The threshold and the ratio set the reduction; the split frequency decides what is monitored.
 func TestDeEsserSettings(t *testing.T) {
 	const fs = 44100
 	in := interleave(burstTones(fs, 2*fs, [3]float64{7000, -14, 0}))
 	level := func(s DeEsserSettings) float64 {
 		return levelAt(deEss(t, in, 1, s)[2*fs/2:], 7000, fs) - levelAt(in[2*fs/2:], 7000, fs)
 	}
-	// ratio plus fort → plus de réduction ; seuil plus haut → moins de réduction
+	// higher ratio → more reduction; higher threshold → less reduction
 	r2, r8 := level(DeEsserSettings{ThresholdDB: -30, Ratio: 2}), level(DeEsserSettings{ThresholdDB: -30, Ratio: 8})
 	lo, hi := level(DeEsserSettings{ThresholdDB: -40, Ratio: 4}), level(DeEsserSettings{ThresholdDB: -20, Ratio: 4})
 	if !(r8 < r2-2) || !(lo < hi-2) {
-		t.Errorf("ratio 2 / 8 : %+.1f / %+.1f dB ; seuil −40 / −20 : %+.1f / %+.1f dB", r2, r8, lo, hi)
+		t.Errorf("ratio 2 / 8: %+.1f / %+.1f dB; threshold −40 / −20: %+.1f / %+.1f dB", r2, r8, lo, hi)
 	}
-	// séparation au-dessus de 7 kHz : la sifflante est dans la bande basse, donc intacte
+	// split above 7 kHz: the sibilant is in the low band, hence intact
 	if g := level(DeEsserSettings{FreqHz: 12000, ThresholdDB: -40, Ratio: 8}); math.Abs(g) > 0.5 {
-		t.Errorf("séparation à 12 kHz : 7 kHz modifié de %+.2f dB, attendu inchangé", g)
+		t.Errorf("split at 12 kHz: 7 kHz modified by %+.2f dB, want unchanged", g)
 	}
-	// valeur par défaut de la fréquence : 5 kHz
+	// default value of the frequency: 5 kHz
 	if a, b := level(DeEsserSettings{ThresholdDB: -30, Ratio: 4}), level(DeEsserSettings{FreqHz: 5000, ThresholdDB: -30, Ratio: 4}); a != b {
-		t.Errorf("FreqHz 0 doit valoir 5000 : %+.3f contre %+.3f", a, b)
+		t.Errorf("FreqHz 0 must be 5000: %+.3f versus %+.3f", a, b)
 	}
 }
 
-// Détection liée : une sifflante sur un seul canal réduit les deux canaux de la même façon.
+// Linked detection: a sibilant on a single channel reduces both channels the same way.
 func TestDeEsserLinkedStereo(t *testing.T) {
 	const fs = 44100
 	n := fs
 	left := burstTones(fs, n, [3]float64{7000, -12, 0})
-	right := burstTones(fs, n, [3]float64{7000, -40, 0}) // même fréquence, bien plus faible
+	right := burstTones(fs, n, [3]float64{7000, -40, 0}) // same frequency, much weaker
 	in := interleave(left, right)
 	out := deEss(t, in, 2, DeEsserSettings{ThresholdDB: -30, Ratio: 8})
 	l, r := monoOf(out, 0), monoOf(out, 1)
@@ -129,7 +129,7 @@ func TestDeEsserLinkedStereo(t *testing.T) {
 	gl := levelAt(l[2*fs/2:], 7000, fs) - levelAt(li[2*fs/2:], 7000, fs)
 	gr := levelAt(r[2*fs/2:], 7000, fs) - levelAt(ri[2*fs/2:], 7000, fs)
 	if gl > -4 || math.Abs(gl-gr) > 0.3 {
-		t.Errorf("gains gauche %.2f dB, droit %.2f dB : réduction attendue forte et identique", gl, gr)
+		t.Errorf("left gain %.2f dB, right %.2f dB: strong, identical reduction expected", gl, gr)
 	}
 }
 
@@ -140,10 +140,10 @@ func TestDeEsserStreaming(t *testing.T) {
 		burstTones(fs, 20000, [3]float64{6500, -14, 0}, [3]float64{300, -20, 0}))
 	want := deEss(t, in, 2, s)
 	if len(want) != len(in) || bytes.Equal(want, in) {
-		t.Fatalf("longueur %d/%d, identique=%v", len(want), len(in), bytes.Equal(want, in))
+		t.Fatalf("length %d/%d, identique=%v", len(want), len(in), bytes.Equal(want, in))
 	}
 	got, err := io.ReadAll(iotest.OneByteReader(DeEsser(bytes.NewReader(in), fs, 2, s)))
 	if err != nil || !bytes.Equal(got, want) {
-		t.Errorf("la lecture fragmentée doit donner le même résultat (err=%v)", err)
+		t.Errorf("the fragmented read must give the same result (err=%v)", err)
 	}
 }
